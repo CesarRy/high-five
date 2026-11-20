@@ -1,9 +1,17 @@
-import 'package:flutter/material.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:high_five/repositories/user_preferences_repository.dart';
+import 'package:high_five/services/preferences_service.dart';
+import 'package:high_five/viewmodels/home_viewmodel.dart';
+import 'package:high_five/views/history_view.dart';
+import 'package:high_five/views/profile_view.dart';
+import 'package:high_five/views/scope_sheet.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:high_five/models/scope_option.dart';
 import 'package:high_five/app_theme.dart';
 
-class HomeView extends StatelessWidget {
+class HomeView extends StatefulWidget {
   const HomeView({
     super.key,
     this.onHighFivePressed,
@@ -20,115 +28,172 @@ class HomeView extends StatelessWidget {
   final VoidCallback? onScopePressed;
 
   @override
+  State<HomeView> createState() => _HomeViewState();
+}
+
+class _HomeViewState extends State<HomeView> {
+  late final HomeViewModel _viewModel;
+
+  String get _scopeLabel => switch (_viewModel.scope) {
+    ScopeOption.world => 'Mundo',
+    ScopeOption.country => 'Mi país',
+    ScopeOption.nearby => 'Cerca',
+  };
+
+  @override
+  void initState() {
+    // TODO: implement initState
+    super.initState();
+    _viewModel = HomeViewModel(
+      UserPreferencesRepository(
+        PreferencesService(),
+      )
+    );
+
+    unawaited(_viewModel.loadPreferences());
+  }
+
+  @override
+  void dispose() {
+    // TODO: implement dispose
+    _viewModel.dispose();
+    super.dispose();
+  }
+
+  void _openScopeSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (_) => ScopeSheet(
+        selectedOption: _viewModel.scope,
+        onSelected: _viewModel.selectScope,
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Sala',
-                    onPressed: onRoomPressed,
-                    icon: const Icon(LucideIcons.users),
-                  ),
-                  const Expanded(
-                    child: Center(
-                      child: _PresenceBadge(),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Perfil invisible',
-                    onPressed: onProfilePressed,
-                    icon: const Icon(LucideIcons.eyeOff),
-                  ),
-                  IconButton(
-                    tooltip: 'Tus encuentros',
-                    onPressed: onMapPressed,
-                    icon: const Icon(LucideIcons.rotateCcwClock),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 18),
-            OutlinedButton(
-              onPressed: onScopePressed,
-              style: OutlinedButton.styleFrom(
-                minimumSize: const Size(0, 38),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: const StadiumBorder(),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.globe, size: 16),
-                  SizedBox(width: 8),
-                  Text('Mundo'),
-                  SizedBox(width: 8),
-                  Icon(LucideIcons.chevronDown, size: 14),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+    return ListenableBuilder(listenable: _viewModel, builder: (context, _) {
+      return Scaffold(
+        body: SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                child: Row(
                   children: [
-                    Semantics(
-                      button: true,
-                      label: 'Chocar',
-                      child: InkWell(
-                        onTap: onHighFivePressed,
-                        customBorder: const CircleBorder(),
-                        child: Container(
-                          width: 228,
-                          height: 228,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colores.senal,
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colores.senal.withValues(alpha: 0.25),
-                                blurRadius: 54,
-                                offset: const Offset(0, 20),
-                              ),
-                            ],
-                          ),
-                          child: const Icon(
-                            LucideIcons.hand,
-                            size: 100,
-                            color: Colores.fondo,
-                          ),
-                        ),
+                    IconButton(
+                      tooltip: 'Sala',
+                      onPressed: widget.onRoomPressed,
+                      icon: const Icon(LucideIcons.users),
+                    ),
+                    const Expanded(
+                      child: Center(
+                        child: _PresenceBadge(),
                       ),
                     ),
-                    const SizedBox(height: 28),
-                    Text(
-                      'Presiona',
-                      style: Tipos.titulo(34),
+                    IconButton(
+                      tooltip: 'Perfil invisible',
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ProfileView(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(LucideIcons.eyeOff),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'para encontrar a alguien',
-                      style: Tipos.texto(
-                        16,
-                        color: Colores.textoSecundario,
-                      ),
+                    IconButton(
+                      tooltip: 'Tus encuentros',
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const HistoryView(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(LucideIcons.rotateCcwClock),
                     ),
                   ],
                 ),
               ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-              child: _StatisticsCard(),
-            ),
-          ],
+              const SizedBox(height: 18),
+              OutlinedButton(
+                onPressed: _openScopeSheet,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 38),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: const StadiumBorder(),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(LucideIcons.globe, size: 16),
+                    const SizedBox(width: 8),
+                    Text(_scopeLabel),
+                    const SizedBox(width: 8),
+                    const Icon(LucideIcons.chevronDown, size: 14),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Semantics(
+                        button: true,
+                        label: 'Chocar',
+                        child: InkWell(
+                          onTap: widget.onHighFivePressed,
+                          customBorder: const CircleBorder(),
+                          child: Container(
+                            width: 228,
+                            height: 228,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colores.senal,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colores.senal.withValues(alpha: 0.25),
+                                  blurRadius: 54,
+                                  offset: const Offset(0, 20),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              LucideIcons.hand,
+                              size: 100,
+                              color: Colores.fondo,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 28),
+                      Text(
+                        'Presiona',
+                        style: Tipos.titulo(34),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'para encontrar a alguien',
+                        style: Tipos.texto(
+                          16,
+                          color: Colores.textoSecundario,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+                child: _StatisticsCard(),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
