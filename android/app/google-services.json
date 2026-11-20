@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "543096166237",
+    "project_id": "high-five-c34ba",
+    "storage_bucket": "high-five-c34ba.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:543096166237:android:0dcd15876eb3bf9202bab4",
+        "android_client_info": {
+          "package_name": "com.example.high_five"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA-8mJN6WhXCsg9rjwhf0ax0BjWskW6tnY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
