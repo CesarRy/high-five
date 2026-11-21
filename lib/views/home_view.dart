@@ -224,7 +224,10 @@ class _HomeViewState extends State<HomeView> {
                           style: Tipos.titulo(56, color: Colores.choque),
                         ),
                         const SizedBox(height: 18),
-                        const _CountryBadge(),
+                        _CountryBadge(
+                          pais: match.partnerCountry,
+                          ciudad: match.partnerCity,
+                        ),
                         const SizedBox(height: 14),
                         Text.rich(
                           TextSpan(
@@ -280,9 +283,9 @@ class _HomeViewState extends State<HomeView> {
               AnimatedOpacity(
                 opacity: isEncounter ? 0 : 1,
                 duration: const Duration(milliseconds: 200),
-                child: const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  child: _StatisticsCard(),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: _StatisticsCard(miPais: _presenceViewModel.ubicacion?.pais),
                 ),
 
               ),
@@ -340,7 +343,10 @@ class _PresenceBadge extends StatelessWidget {
   }
 }
 class _StatisticsCard extends StatelessWidget {
-  const _StatisticsCard();
+  const _StatisticsCard({this.miPais});
+
+  /// E5: tu país real (`··` mientras el GPS responde).
+  final String? miPais;
 
   @override
   Widget build(BuildContext context) {
@@ -351,12 +357,12 @@ class _StatisticsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: Colores.linea),
       ),
-      child: const Row(
+      child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          _Statistic(value: '1 284', label: 'choques en 24 h'),
-          _Statistic(value: '42', label: 'países'),
-          _Statistic(value: 'PE', label: 'tu país'),
+          const _Statistic(value: '1 284', label: 'choques en 24 h'),
+          const _Statistic(value: '42', label: 'países'),
+          _Statistic(value: miPais ?? '··', label: 'tu país'),
         ],
       ),
     );
@@ -388,8 +394,12 @@ class _Statistic extends StatelessWidget {
   }
 }
 
+/// E5: «[JP] Tokio»: de dónde es la persona con la que chocaste.
 class _CountryBadge extends StatelessWidget {
-  const _CountryBadge();
+  const _CountryBadge({this.pais, this.ciudad});
+
+  final String? pais;
+  final String? ciudad;
 
   @override
   Widget build(BuildContext context) {
@@ -403,10 +413,10 @@ class _CountryBadge extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: Colores.linea),
           ),
-          child: Text('PE', style: Tipos.mono(14)),
+          child: Text(pais ?? '··', style: Tipos.mono(14)),
         ),
         const SizedBox(width: 10),
-        Text('Perú', style: Tipos.texto(16)),
+        Text(ciudad ?? 'Ciudad desconocida', style: Tipos.texto(16)),
       ],
     );
   }
