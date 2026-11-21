@@ -7,11 +7,17 @@ class MatchResult {
     required this.matchId,
     required this.partnerUid,
     required this.deltaMs,
+    this.partnerCountry,
+    this.partnerCity,
   });
 
   final String matchId;
   final String partnerUid;
   final int deltaMs;
+
+  /// E5: de dónde es la otra persona (solo país y ciudad).
+  final String? partnerCountry;
+  final String? partnerCity;
 }
 
 class MatchmakingService {
@@ -83,6 +89,8 @@ class MatchmakingService {
         matchId: matchId,
         partnerUid: partnerUid,
         deltaMs: deltaMs.toInt(),
+        partnerCountry: value['partnerCountry'] as String?,
+        partnerCity: value['partnerCity'] as String?,
       );
     });
   }
@@ -92,6 +100,8 @@ class MatchmakingService {
     required ScopeOption scope,
     String? countryCode,
     String? cell,
+    String? myCountry,
+    String? myCity,
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
@@ -114,6 +124,9 @@ class MatchmakingService {
       'status': 'waiting',
       'requestId': requestId,
       'requestedAt': ServerValue.timestamp,
+      // E5: se guardan para que la otra persona vea de dónde eres.
+      'country': ?myCountry,
+      'city': ?myCity,
     });
 
     final ownSnapshot = await requestRef.get();
@@ -203,13 +216,17 @@ class MatchmakingService {
         ..['status'] = 'matched'
         ..['matchId'] = matchId
         ..['partnerUid'] = candidate.key
-        ..['deltaMs'] = deltaMs;
+        ..['deltaMs'] = deltaMs
+        ..['partnerCountry'] = otherRequest['country']
+        ..['partnerCity'] = otherRequest['city'];
 
       otherRequest
         ..['status'] = 'matched'
         ..['matchId'] = matchId
         ..['partnerUid'] = uid
-        ..['deltaMs'] = deltaMs;
+        ..['deltaMs'] = deltaMs
+        ..['partnerCountry'] = ownRequest['country']
+        ..['partnerCity'] = ownRequest['city'];
 
       return Transaction.success(queue);
     }, applyLocally: false);
