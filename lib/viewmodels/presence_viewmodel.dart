@@ -3,19 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/scope_option.dart';
+import '../services/matchmaking_service.dart';
 import '../services/presence_service.dart';
 
 class PresenceViewModel extends ChangeNotifier {
   PresenceViewModel({
     required PresenceService service,
+    required MatchmakingService matchmakingService,
     required ScopeOption initialScope,
-  }) : _service = service,
-       _scope = initialScope {
+  })  : _service = service,
+        _matchmakingService = matchmakingService,
+        _scope = initialScope {
     _watchConnection();
     _watchCount();
   }
 
   final PresenceService _service;
+  final MatchmakingService _matchmakingService;
 
   ScopeOption _scope;
   ScopeOption get scope => _scope;
@@ -25,13 +29,22 @@ class PresenceViewModel extends ChangeNotifier {
   bool isConnected = false;
   int availableCount = 0;
   String? errorMessage;
+  MatchResult? matchResult;
 
   StreamSubscription<bool>? _connectionSubscription;
   StreamSubscription<int>? _countSubscription;
+  StreamSubscription<MatchResult?>? _matchSubscription;
+  Timer? _windowTimer;
+
+  String? get _countryCode =>
+      _scope == ScopeOption.country ? 'PE' : null;
+
+  String? get _cell =>
+      _scope == ScopeOption.nearby ? 'test001' : null;
 
   void _watchConnection() {
     _connectionSubscription = _service.watchConnection().listen(
-      (connected) {
+          (connected) {
         isConnected = connected;
         notifyListeners();
       },
@@ -46,20 +59,48 @@ class PresenceViewModel extends ChangeNotifier {
     _countSubscription?.cancel();
     _countSubscription = _service
         .watchAvailableCount(
-          scope: _scope,
-          countryCode: _scope == ScopeOption.country ? 'PE' : null,
-          cell: _scope == ScopeOption.nearby ? 'test001' : null,
-        )
+      scope: _scope,
+      countryCode: _countryCode,
+      cell: _cell,
+    )
         .listen(
           (count) {
-            availableCount = count;
-            notifyListeners();
-          },
-          onError: (_) {
-            errorMessage = 'No se pudo actualizar el contador.';
-            notifyListeners();
-          },
-        );
+        availableCount = count;
+        notifyListeners();
+      },
+      onError: (_) {
+        errorMessage = 'No se pudo actualizar el contador.';
+        notifyListeners();
+      },
+    );
+  }
+
+  void _watchMyMatch() {
+    _matchSubscription?.cancel();
+    _matchSubscription = _matchmakingService
+        .watchMyMatch(
+      scope: _scope,
+      countryCode: _countryCode,
+      cell: _cell,
+    )
+        .listen(
+          (result) {
+        if (result == null || matchResult != null) return;
+
+        _windowTimer?.cancel();
+        matchResult = result;
+        isSearching = false;
+        isStarting = false;
+
+        // Al emparejarse, deja de aparecer en el contador de presencia.
+        unawaited(_service.stopSearching());
+        notifyListeners();
+      },
+      onError: (_) {
+        errorMessage = 'No se pudo recibir el resultado del encuentro.';
+        notifyListeners();
+      },
+    );
   }
 
   Future<void> startSearching() async {
@@ -67,17 +108,52 @@ class PresenceViewModel extends ChangeNotifier {
 
     isStarting = true;
     errorMessage = null;
+    matchResult = null;
     notifyListeners();
+
+    _watchMyMatch();
 
     try {
       await _service.startSearching(
         scope: _scope,
-        countryCode: _scope == ScopeOption.country ? 'PE' : null,
-        cell: _scope == ScopeOption.nearby ? 'test001' : null,
+        countryCode: _countryCode,
+        cell: _cell,
       );
-      isSearching = true;
-    } catch (_) {
-      errorMessage = 'No se pudo iniciar la búsqueda. Inténtalo de nuevo.';
+
+      await _matchmakingService.requestMatch(
+        scope: _scope,
+        countryCode: _countryCode,
+        cell: _cell,
+      );
+
+      if (matchResult == null) {
+        isSearching = true;
+
+        _windowTimer = Timer(const Duration(seconds: 15), () async {
+          if (!isSearching || matchResult != null) return;
+
+          await stopSearching();
+          errorMessage = 'No hubo un encuentro en esta ventana. Inténtalo de nuevo.';
+          notifyListeners();
+        });
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Error al iniciar la búsqueda: $error');
+      debugPrintStack(stackTrace: stackTrace);
+
+      try {
+        await _matchmakingService.cancelRequest();
+      } catch (cleanupError) {
+        debugPrint('Error al limpiar la solicitud: $cleanupError');
+      }
+
+      try {
+        await _service.stopSearching();
+      } catch (cleanupError) {
+        debugPrint('Error al limpiar la presencia: $cleanupError');
+      }
+
+      errorMessage = 'No se pudo iniciar la búsqueda: $error';
     } finally {
       isStarting = false;
       notifyListeners();
@@ -85,22 +161,22 @@ class PresenceViewModel extends ChangeNotifier {
   }
 
   Future<void> stopSearching() async {
-    if (!isSearching && !isStarting) return;
-
+    _windowTimer?.cancel();
     isSearching = false;
     isStarting = false;
     notifyListeners();
 
     try {
+      await _matchmakingService.cancelRequest();
       await _service.stopSearching();
       errorMessage = null;
     } catch (_) {
       errorMessage = 'No se pudo cancelar la búsqueda.';
-      notifyListeners();
     }
+
+    notifyListeners();
   }
 
-  /// Si se cambia el alcance durante una búsqueda, cancela esa búsqueda.
   Future<void> changeScope(ScopeOption newScope) async {
     if (_scope == newScope) return;
 
@@ -108,17 +184,35 @@ class PresenceViewModel extends ChangeNotifier {
       await stopSearching();
     }
 
+    await _matchSubscription?.cancel();
     _scope = newScope;
     _watchCount();
     notifyListeners();
   }
 
+  Future<void> finishEncounter() async {
+    if (matchResult == null) return;
+
+    try {
+      await _matchmakingService.cancelRequest();
+      matchResult = null;
+      errorMessage = null;
+    } catch (_) {
+      errorMessage = 'No se pudo cerrar el encuentro.';
+    }
+
+    notifyListeners();
+  }
+
   @override
   void dispose() {
+    _windowTimer?.cancel();
     unawaited(_connectionSubscription?.cancel());
     unawaited(_countSubscription?.cancel());
+    unawaited(_matchSubscription?.cancel());
 
     if (isSearching || isStarting) {
+      unawaited(_matchmakingService.cancelRequest());
       unawaited(_service.stopSearching());
     }
 
