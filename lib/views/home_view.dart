@@ -10,22 +10,13 @@ import 'package:high_five/views/scope_sheet.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:high_five/models/scope_option.dart';
 import 'package:high_five/app_theme.dart';
+import 'package:high_five/services/presence_service.dart';
+import 'package:high_five/viewmodels/presence_viewmodel.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({
     super.key,
-    this.onHighFivePressed,
-    this.onRoomPressed,
-    this.onProfilePressed,
-    this.onMapPressed,
-    this.onScopePressed,
   });
-
-  final VoidCallback? onHighFivePressed;
-  final VoidCallback? onRoomPressed;
-  final VoidCallback? onProfilePressed;
-  final VoidCallback? onMapPressed;
-  final VoidCallback? onScopePressed;
 
   @override
   State<HomeView> createState() => _HomeViewState();
@@ -33,6 +24,7 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   late final HomeViewModel _viewModel;
+  late final PresenceViewModel _presenceViewModel;
 
   String get _scopeLabel => switch (_viewModel.scope) {
     ScopeOption.world => 'Mundo',
@@ -49,6 +41,10 @@ class _HomeViewState extends State<HomeView> {
         PreferencesService(),
       )
     );
+    _presenceViewModel = PresenceViewModel(
+      service: PresenceService(),
+      initialScope: _viewModel.scope,
+    );
 
     unawaited(_viewModel.loadPreferences());
   }
@@ -57,7 +53,21 @@ class _HomeViewState extends State<HomeView> {
   void dispose() {
     // TODO: implement dispose
     _viewModel.dispose();
+    _presenceViewModel.dispose();
     super.dispose();
+  }
+
+  Future<void> _selectScope(ScopeOption option) async {
+    await _viewModel.selectScope(option);
+    await _presenceViewModel.changeScope(option);
+  }
+
+  Future<void> _startSearch() async {
+    if (_presenceViewModel.isSearching || _presenceViewModel.isStarting) {
+      return;
+    }
+
+    await _presenceViewModel.startSearching();
   }
 
   void _openScopeSheet() {
@@ -65,14 +75,14 @@ class _HomeViewState extends State<HomeView> {
       context: context,
       builder: (_) => ScopeSheet(
         selectedOption: _viewModel.scope,
-        onSelected: _viewModel.selectScope,
+        onSelected: _selectScope,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(listenable: _viewModel, builder: (context, _) {
+    return ListenableBuilder(listenable: Listenable.merge([_viewModel, _presenceViewModel]), builder: (context, _) {
       return Scaffold(
         body: SafeArea(
           child: Column(
@@ -83,12 +93,16 @@ class _HomeViewState extends State<HomeView> {
                   children: [
                     IconButton(
                       tooltip: 'Sala',
-                      onPressed: widget.onRoomPressed,
+                      onPressed: () {},
                       icon: const Icon(LucideIcons.users),
                     ),
-                    const Expanded(
+                    Expanded(
                       child: Center(
-                        child: _PresenceBadge(),
+                        child: _PresenceBadge(
+                          count: _presenceViewModel.availableCount,
+                          isConnected: _presenceViewModel.isConnected,
+                          isSearching: _presenceViewModel.isSearching,
+                        ),
                       ),
                     ),
                     IconButton(
@@ -144,7 +158,10 @@ class _HomeViewState extends State<HomeView> {
                         button: true,
                         label: 'Chocar',
                         child: InkWell(
-                          onTap: widget.onHighFivePressed,
+                          onTap: _presenceViewModel.isSearching ||
+                              _presenceViewModel.isStarting
+                              ? null
+                              : _startSearch,
                           customBorder: const CircleBorder(),
                           child: Container(
                             width: 228,
@@ -170,17 +187,28 @@ class _HomeViewState extends State<HomeView> {
                       ),
                       const SizedBox(height: 28),
                       Text(
-                        'Presiona',
+                        _presenceViewModel.isStarting
+                            ? 'Conectando…'
+                            : _presenceViewModel.isSearching
+                            ? 'Buscando…'
+                            : 'Presiona',
                         style: Tipos.titulo(34),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'para encontrar a alguien',
-                        style: Tipos.texto(
-                          16,
-                          color: Colores.textoSecundario,
+                      if (_presenceViewModel.isSearching)
+                        TextButton(
+                          onPressed: _presenceViewModel.stopSearching,
+                          child: const Text('Cancelar búsqueda'),
                         ),
-                      ),
+                      const SizedBox(height: 8),
+                      if (!_presenceViewModel.isSearching &&
+                          !_presenceViewModel.isStarting)
+                        Text(
+                          'para encontrar a alguien',
+                          style: Tipos.texto(
+                            16,
+                            color: Colores.textoSecundario,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -198,10 +226,24 @@ class _HomeViewState extends State<HomeView> {
 }
 
 class _PresenceBadge extends StatelessWidget {
-  const _PresenceBadge();
+  const _PresenceBadge({
+    required this.count,
+    required this.isConnected,
+    required this.isSearching,
+  });
+
+  final int count;
+  final bool isConnected;
+  final bool isSearching;
 
   @override
   Widget build(BuildContext context) {
+    final label = !isConnected
+        ? 'Sin conexión'
+        : isSearching
+        ? '$count personas aquí'
+        : '$count personas aquí';
+
     return Container(
       height: 34,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -216,22 +258,18 @@ class _PresenceBadge extends StatelessWidget {
           Container(
             width: 8,
             height: 8,
-            decoration: const BoxDecoration(
-              color: Colores.senal,
+            decoration: BoxDecoration(
+              color: isConnected ? Colores.senal : Colores.textoTenue,
               shape: BoxShape.circle,
             ),
           ),
           const SizedBox(width: 8),
-          Text(
-            '128 personas aquí',
-            style: Tipos.texto(13),
-          ),
+          Text(label, style: Tipos.texto(13)),
         ],
       ),
     );
   }
 }
-
 class _StatisticsCard extends StatelessWidget {
   const _StatisticsCard();
 

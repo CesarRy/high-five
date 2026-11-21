@@ -26,6 +26,7 @@ class HighFiveApp extends StatelessWidget {
       title: 'High Five',
       theme: temaHighFive(),
       home: const SessionGate(),
+      debugShowCheckedModeBanner: false,
     );
   }
 }

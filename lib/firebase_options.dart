@@ -54,15 +54,17 @@ class DefaultFirebaseOptions {
     appId: '1:543096166237:android:0dcd15876eb3bf9202bab4',
     messagingSenderId: '543096166237',
     projectId: 'high-five-c34ba',
+    databaseURL: 'https://high-five-c34ba-default-rtdb.firebaseio.com',
     storageBucket: 'high-five-c34ba.firebasestorage.app',
   );
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyCzKcYAqFhRqmN3gNeLRG9AJD-9AR7AtwE',
-    appId: '1:543096166237:ios:6a8e9b6451d630fb02bab4',
+    appId: '1:543096166237:ios:6f4d5b351718edd202bab4',
     messagingSenderId: '543096166237',
     projectId: 'high-five-c34ba',
+    databaseURL: 'https://high-five-c34ba-default-rtdb.firebaseio.com',
     storageBucket: 'high-five-c34ba.firebasestorage.app',
-    iosBundleId: 'com.example.highFive',
+    iosBundleId: 'com.cesarrollorodriguez.highfive',
   );
 }
