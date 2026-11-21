@@ -5,6 +5,7 @@ import 'package:high_five/repositories/user_preferences_repository.dart';
 import 'package:high_five/services/preferences_service.dart';
 import 'package:high_five/viewmodels/home_viewmodel.dart';
 import 'package:high_five/views/history_view.dart';
+import 'package:high_five/views/instant_view.dart';
 import 'package:high_five/views/profile_view.dart';
 import 'package:high_five/views/scope_sheet.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -43,6 +44,16 @@ class _HomeViewState extends State<HomeView> {
 
     _lastHandledMatchId = match.matchId;
     unawaited(HapticFeedback.heavyImpact());
+
+    // E4: un segundo para ver «¡High five!» y se abre el instante (cámara, foto, 5 s).
+    Future<void>.delayed(const Duration(milliseconds: 1100), () async {
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => InstantView(match: match)),
+      );
+      // Al volver del instante, el encuentro se cierra y el botón queda listo.
+      await _presenceViewModel.finishEncounter();
+    });
   }
 
   @override
