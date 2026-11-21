@@ -1,0 +1,172 @@
+import 'package:camera/camera.dart';
+import 'package:flutter/material.dart';
+
+import '../app_theme.dart';
+import '../services/matchmaking_service.dart';
+import '../viewmodels/instant_viewmodel.dart';
+
+/// E4: la pantalla del instante. Dibuja la etapa en la que está el [InstantViewModel].
+class InstantView extends StatefulWidget {
+  const InstantView({super.key, required this.match});
+
+  final MatchResult match;
+
+  @override
+  State<InstantView> createState() => _InstantViewState();
+}
+
+class _InstantViewState extends State<InstantView> {
+  late final _vm = InstantViewModel(match: widget.match);
+
+  @override
+  void initState() {
+    super.initState();
+    _vm.iniciar();
+  }
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colores.fondo,
+      body: ListenableBuilder(
+        listenable: _vm,
+        builder: (context, _) => switch (_vm.etapa) {
+          Etapa.preparando => const Center(
+            child: CircularProgressIndicator(color: Colores.choque),
+          ),
+          Etapa.contando => _Contando(_vm),
+          Etapa.esperando => Center(
+            child: Text(
+              'Esperando su foto…',
+              style: Tipos.texto(17, color: Colores.textoSecundario),
+            ),
+          ),
+          Etapa.viendo => _Viendo(_vm),
+          Etapa.destruida => _Destruida(_vm),
+        },
+      ),
+    );
+  }
+}
+
+/// La cámara selfie a pantalla completa con el 3·2·1 encima.
+class _Contando extends StatelessWidget {
+  const _Contando(this.vm);
+
+  final InstantViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = vm.camera.controller!;
+    final tamano = controller.value.previewSize!;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // «cover»: llena la pantalla sin estirar la imagen (se recortan los bordes).
+        FittedBox(
+          fit: BoxFit.cover,
+          child: SizedBox(
+            width: tamano.height,
+            height: tamano.width,
+            child: CameraPreview(controller),
+          ),
+        ),
+        Center(
+          child: Text(
+            '${vm.segundos}',
+            style: Tipos.titulo(150).copyWith(
+              shadows: const [Shadow(blurRadius: 30, color: Colors.black54)],
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Text(
+              '¡High five! · ${vm.match.deltaMs} ms',
+              style: Tipos.texto(16, peso: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// La foto del otro durante 5 segundos, con la barra que se va vaciando.
+class _Viendo extends StatelessWidget {
+  const _Viendo(this.vm);
+
+  final InstantViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image.memory(vm.fotoDelOtro!, fit: BoxFit.cover, gaplessPlayback: true),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                LinearProgressIndicator(
+                  value: vm.segundos / 5,
+                  minHeight: 3,
+                  color: Colores.texto,
+                  backgroundColor: Colores.texto.withValues(alpha: 0.25),
+                ),
+                const SizedBox(height: 12),
+                Text('${vm.segundos} s', style: Tipos.mono(15)),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// El final: la foto ya no existe.
+class _Destruida extends StatelessWidget {
+  const _Destruida(this.vm);
+
+  final InstantViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            const Spacer(),
+            Text('Destruida.', style: Tipos.titulo(44)),
+            if (vm.sinFotoDelOtro) ...[
+              const SizedBox(height: 10),
+              Text(
+                'No llegó su foto.',
+                style: Tipos.texto(16, color: Colores.textoSecundario),
+              ),
+            ],
+            const Spacer(),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Volver'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
