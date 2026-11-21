@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Para tomar la foto del instante cuando chocas con alguien. Nunca se guarda.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Para mostrar tu ciudad y país a la persona con la que chocas. Nunca se comparte tu ubicación exacta.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

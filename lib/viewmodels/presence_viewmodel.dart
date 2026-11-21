@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/scope_option.dart';
+import '../services/location_service.dart';
 import '../services/matchmaking_service.dart';
 import '../services/presence_service.dart';
 
@@ -11,15 +12,28 @@ class PresenceViewModel extends ChangeNotifier {
     required PresenceService service,
     required MatchmakingService matchmakingService,
     required ScopeOption initialScope,
+    LocationService? locationService,
   })  : _service = service,
         _matchmakingService = matchmakingService,
+        _locationService = locationService ?? LocationService(),
         _scope = initialScope {
     _watchConnection();
     _watchCount();
+    unawaited(_ubicar());
   }
 
   final PresenceService _service;
   final MatchmakingService _matchmakingService;
+  final LocationService _locationService;
+
+  /// E5: tu país, ciudad y celda. `null` mientras el GPS responde.
+  MiUbicacion? ubicacion;
+
+  Future<void> _ubicar() async {
+    ubicacion = await _locationService.obtener();
+    _watchCount(); // «Mi país» y «Cerca» dependen de la ubicación
+    notifyListeners();
+  }
 
   ScopeOption _scope;
   ScopeOption get scope => _scope;
@@ -37,10 +51,10 @@ class PresenceViewModel extends ChangeNotifier {
   Timer? _windowTimer;
 
   String? get _countryCode =>
-      _scope == ScopeOption.country ? 'PE' : null;
+      _scope == ScopeOption.country ? ubicacion?.pais : null;
 
   String? get _cell =>
-      _scope == ScopeOption.nearby ? 'test001' : null;
+      _scope == ScopeOption.nearby ? ubicacion?.celda : null;
 
   void _watchConnection() {
     _connectionSubscription = _service.watchConnection().listen(
@@ -124,6 +138,8 @@ class PresenceViewModel extends ChangeNotifier {
         scope: _scope,
         countryCode: _countryCode,
         cell: _cell,
+        myCountry: ubicacion?.pais,
+        myCity: ubicacion?.ciudad,
       );
 
       if (matchResult == null) {
