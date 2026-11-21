@@ -12,6 +12,8 @@ import 'package:high_five/models/scope_option.dart';
 import 'package:high_five/app_theme.dart';
 import 'package:high_five/services/presence_service.dart';
 import 'package:high_five/viewmodels/presence_viewmodel.dart';
+import 'package:high_five/services/matchmaking_service.dart';
+import 'package:flutter/services.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({
@@ -32,6 +34,17 @@ class _HomeViewState extends State<HomeView> {
     ScopeOption.nearby => 'Cerca',
   };
 
+  String? _lastHandledMatchId;
+
+  void _handleMatch() {
+    final match = _presenceViewModel.matchResult;
+
+    if (match == null || match.matchId == _lastHandledMatchId) return;
+
+    _lastHandledMatchId = match.matchId;
+    unawaited(HapticFeedback.heavyImpact());
+  }
+
   @override
   void initState() {
     // TODO: implement initState
@@ -43,8 +56,10 @@ class _HomeViewState extends State<HomeView> {
     );
     _presenceViewModel = PresenceViewModel(
       service: PresenceService(),
+      matchmakingService: MatchmakingService(),
       initialScope: _viewModel.scope,
     );
+    _presenceViewModel.addListener(_handleMatch);
 
     unawaited(_viewModel.loadPreferences());
   }
@@ -53,6 +68,7 @@ class _HomeViewState extends State<HomeView> {
   void dispose() {
     // TODO: implement dispose
     _viewModel.dispose();
+    _presenceViewModel.removeListener(_handleMatch);
     _presenceViewModel.dispose();
     super.dispose();
   }
@@ -83,72 +99,83 @@ class _HomeViewState extends State<HomeView> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(listenable: Listenable.merge([_viewModel, _presenceViewModel]), builder: (context, _) {
+      final match = _presenceViewModel.matchResult;
+      final isEncounter = match != null;
+      final buttonColor = isEncounter ? Colores.choque : Colores.senal;
       return Scaffold(
         body: SafeArea(
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Sala',
-                      onPressed: () {},
-                      icon: const Icon(LucideIcons.users),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: _PresenceBadge(
-                          count: _presenceViewModel.availableCount,
-                          isConnected: _presenceViewModel.isConnected,
-                          isSearching: _presenceViewModel.isSearching,
+              AnimatedOpacity(
+                opacity: isEncounter ? 0.35 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Sala',
+                        onPressed: () {},
+                        icon: const Icon(LucideIcons.users),
+                      ),
+                      Expanded(
+                        child: Center(
+                          child: _PresenceBadge(
+                            count: _presenceViewModel.availableCount,
+                            isConnected: _presenceViewModel.isConnected,
+                            isSearching: _presenceViewModel.isSearching,
+                          ),
                         ),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'Perfil invisible',
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ProfileView(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(LucideIcons.eyeOff),
-                    ),
-                    IconButton(
-                      tooltip: 'Tus encuentros',
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const HistoryView(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(LucideIcons.rotateCcwClock),
-                    ),
-                  ],
+                      IconButton(
+                        tooltip: 'Perfil invisible',
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ProfileView(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.eyeOff),
+                      ),
+                      IconButton(
+                        tooltip: 'Tus encuentros',
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const HistoryView(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.rotateCcwClock),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
-              OutlinedButton(
-                onPressed: _openScopeSheet,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 38),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: const StadiumBorder(),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(LucideIcons.globe, size: 16),
-                    const SizedBox(width: 8),
-                    Text(_scopeLabel),
-                    const SizedBox(width: 8),
-                    const Icon(LucideIcons.chevronDown, size: 14),
-                  ],
-                ),
-              ),
+              if (!isEncounter)
+                OutlinedButton(
+                  onPressed: _openScopeSheet,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(LucideIcons.globe, size: 16),
+                      const SizedBox(width: 8),
+                      Text(_scopeLabel),
+                      const SizedBox(width: 8),
+                      const Icon(LucideIcons.chevronDown, size: 14),
+                    ],
+                  ),
+                )
+              else
+                const SizedBox(height: 38),
+
               Expanded(
                 child: Center(
                   child: Column(
@@ -158,64 +185,106 @@ class _HomeViewState extends State<HomeView> {
                         button: true,
                         label: 'Chocar',
                         child: InkWell(
-                          onTap: _presenceViewModel.isSearching ||
+                          onTap: isEncounter ||
+                              _presenceViewModel.isSearching ||
                               _presenceViewModel.isStarting
                               ? null
                               : _startSearch,
                           customBorder: const CircleBorder(),
-                          child: Container(
-                            width: 228,
-                            height: 228,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutBack,
+                            width: isEncounter ? 264 : 228,
+                            height: isEncounter ? 264 : 228,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: Colores.senal,
+                              color: buttonColor,
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colores.senal.withValues(alpha: 0.25),
-                                  blurRadius: 54,
+                                  color: buttonColor.withValues(
+                                    alpha: isEncounter ? 0.35 : 0.25,
+                                  ),
+                                  blurRadius: isEncounter ? 90 : 54,
                                   offset: const Offset(0, 20),
                                 ),
                               ],
                             ),
-                            child: const Icon(
+                            child: Icon(
                               LucideIcons.hand,
-                              size: 100,
+                              size: isEncounter ? 112 : 100,
                               color: Colores.fondo,
                             ),
                           ),
                         ),
                       ),
                       const SizedBox(height: 28),
-                      Text(
-                        _presenceViewModel.isStarting
-                            ? 'Conectando…'
-                            : _presenceViewModel.isSearching
-                            ? 'Buscando…'
-                            : 'Presiona',
-                        style: Tipos.titulo(34),
-                      ),
-                      if (_presenceViewModel.isSearching)
-                        TextButton(
-                          onPressed: _presenceViewModel.stopSearching,
-                          child: const Text('Cancelar búsqueda'),
-                        ),
-                      const SizedBox(height: 8),
-                      if (!_presenceViewModel.isSearching &&
-                          !_presenceViewModel.isStarting)
+                      if (isEncounter) ...[
                         Text(
-                          'para encontrar a alguien',
-                          style: Tipos.texto(
-                            16,
-                            color: Colores.textoSecundario,
+                          '¡High five!',
+                          style: Tipos.titulo(56, color: Colores.choque),
+                        ),
+                        const SizedBox(height: 18),
+                        const _CountryBadge(),
+                        const SizedBox(height: 14),
+                        Text.rich(
+                          TextSpan(
+                            children: [
+                              const TextSpan(text: 'a '),
+                              TextSpan(
+                                text: '${match.deltaMs} ms',
+                                style: Tipos.mono(15),
+                              ),
+                              const TextSpan(text: ' de diferencia'),
+                            ],
                           ),
+                          style: Tipos.texto(15, color: Colores.textoSecundario),
+                        ),
+                        const SizedBox(height: 24),
+                        TextButton(
+                          onPressed: _presenceViewModel.finishEncounter,
+                          child: const Text('Volver al botón'),
+                        ),
+                      ] else ...[
+                        Text(
+                          _presenceViewModel.isStarting
+                              ? 'Conectando…'
+                              : _presenceViewModel.isSearching
+                              ? 'Buscando…'
+                              : 'Presiona',
+                          style: Tipos.titulo(34),
+                        ),
+                        if (_presenceViewModel.isSearching)
+                          TextButton(
+                            onPressed: _presenceViewModel.stopSearching,
+                            child: const Text('Cancelar búsqueda'),
+                          ),
+                        if (!_presenceViewModel.isSearching &&
+                            !_presenceViewModel.isStarting) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            'para encontrar a alguien',
+                            style: Tipos.texto(16, color: Colores.textoSecundario),
+                          ),
+                        ],
+                      ],
+                      if (_presenceViewModel.errorMessage != null)
+                        Text(
+                          _presenceViewModel.errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: Tipos.texto(13, color: Colores.aviso),
                         ),
                     ],
                   ),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-                child: _StatisticsCard(),
+              AnimatedOpacity(
+                opacity: isEncounter ? 0 : 1,
+                duration: const Duration(milliseconds: 200),
+                child: const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+                  child: _StatisticsCard(),
+                ),
+
               ),
             ],
           ),
@@ -314,6 +383,30 @@ class _Statistic extends StatelessWidget {
           label,
           style: Tipos.texto(11, color: Colores.textoTenue),
         ),
+      ],
+    );
+  }
+}
+
+class _CountryBadge extends StatelessWidget {
+  const _CountryBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: Colores.superficieAlta,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: Colores.linea),
+          ),
+          child: Text('PE', style: Tipos.mono(14)),
+        ),
+        const SizedBox(width: 10),
+        Text('Perú', style: Tipos.texto(16)),
       ],
     );
   }
