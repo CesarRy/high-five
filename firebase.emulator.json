@@ -1,0 +1,13 @@
+{
+  "database": [
+    {
+      "instance": "high-five-c34ba-default-rtdb",
+      "rules": "database.rules.json"
+    }
+  ],
+  "emulators": {
+    "database": { "host": "127.0.0.1", "port": 9099 },
+    "auth": { "host": "127.0.0.1", "port": 9199 },
+    "ui": { "enabled": false }
+  }
+}

@@ -23,9 +23,44 @@
       }
     },
     "matchmaking": {
-      ".read": "auth != null",
       "$scopeKey": {
-        ".write": "auth != null"
+        ".read": "auth != null && (!$scopeKey.beginsWith('room_') || root.child('rooms').child($scopeKey.replace('room_', '')).child('members').child(auth.uid).val() === true)",
+        ".write": "auth != null && (!$scopeKey.beginsWith('room_') || root.child('rooms').child($scopeKey.replace('room_', '')).child('members').child(auth.uid).val() === true)",
+        "$uid": {
+          "interests": {
+            ".validate": "newData.hasChildren() && !newData.hasChild('5')"
+          },
+          "cityGeo": {
+            ".validate": "newData.hasChildren(['lat', 'lon'])"
+          },
+          "fineGeo": {
+            ".validate": "newData.hasChildren(['lat', 'lon'])"
+          }
+        }
+      }
+    },
+    "rooms": {
+      "$code": {
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && $code.matches(/^[A-Z]{4}$/) && !data.exists() && newData.exists()",
+          ".validate": "newData.hasChildren(['host', 'createdAt']) && newData.child('host').val() === auth.uid && newData.child('createdAt').val() === now"
+        },
+        "members": {
+          ".read": "auth != null && data.child(auth.uid).val() === true",
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('rooms').child($code).child('meta/createdAt').val() > now - 43200000)",
+            ".validate": "newData.val() === true"
+          }
+        },
+        "presence": {
+          ".read": "auth != null && root.child('rooms').child($code).child('members').child(auth.uid).val() === true",
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('rooms').child($code).child('members').child(auth.uid).val() === true)",
+            ".validate": "newData.hasChildren(['status']) && newData.child('status').val() === 'searching'"
+          }
+        }
       }
     },
     "encuentros": {

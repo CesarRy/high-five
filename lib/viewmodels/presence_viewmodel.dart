@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/location_precision.dart';
 import '../models/scope_option.dart';
+import '../repositories/user_preferences_repository.dart';
 import '../services/location_service.dart';
 import '../services/matchmaking_service.dart';
 import '../services/presence_service.dart';
@@ -13,9 +15,11 @@ class PresenceViewModel extends ChangeNotifier {
     required MatchmakingService matchmakingService,
     required ScopeOption initialScope,
     LocationService? locationService,
+    UserPreferencesRepository? preferences,
   })  : _service = service,
         _matchmakingService = matchmakingService,
         _locationService = locationService ?? LocationService(),
+        _preferences = preferences,
         _scope = initialScope {
     _watchConnection();
     _watchCount();
@@ -25,6 +29,7 @@ class PresenceViewModel extends ChangeNotifier {
   final PresenceService _service;
   final MatchmakingService _matchmakingService;
   final LocationService _locationService;
+  final UserPreferencesRepository? _preferences;
 
   /// E5: tu país, ciudad y celda. `null` mientras el GPS responde.
   MiUbicacion? ubicacion;
@@ -37,6 +42,10 @@ class PresenceViewModel extends ChangeNotifier {
 
   ScopeOption _scope;
   ScopeOption get scope => _scope;
+
+  /// E7: la sala vigente. Mientras haya una, manda sobre el alcance.
+  String? _room;
+  String? get room => _room;
 
   bool isSearching = false;
   bool isStarting = false;
@@ -76,6 +85,7 @@ class PresenceViewModel extends ChangeNotifier {
       scope: _scope,
       countryCode: _countryCode,
       cell: _cell,
+      room: _room,
     )
         .listen(
           (count) {
@@ -96,6 +106,7 @@ class PresenceViewModel extends ChangeNotifier {
       scope: _scope,
       countryCode: _countryCode,
       cell: _cell,
+      room: _room,
     )
         .listen(
           (result) {
@@ -132,14 +143,15 @@ class PresenceViewModel extends ChangeNotifier {
         scope: _scope,
         countryCode: _countryCode,
         cell: _cell,
+        room: _room,
       );
 
       await _matchmakingService.requestMatch(
         scope: _scope,
         countryCode: _countryCode,
         cell: _cell,
-        myCountry: ubicacion?.pais,
-        myCity: ubicacion?.ciudad,
+        room: _room,
+        profile: await _matchProfile(),
       );
 
       if (matchResult == null) {
@@ -190,6 +202,44 @@ class PresenceViewModel extends ChangeNotifier {
       errorMessage = 'No se pudo cancelar la búsqueda.';
     }
 
+    notifyListeners();
+  }
+
+  /// E6: intereses y precisión se leen en cada búsqueda, así los cambios del perfil
+  /// se aplican sin reiniciar. Si algo falla, se busca sin ellos.
+  Future<MatchProfile> _matchProfile() async {
+    var interests = const <String>[];
+    var precision = LocationPrecision.city;
+    try {
+      final prefs = _preferences;
+      if (prefs != null) {
+        interests = [for (final i in await prefs.loadInterests()) i.name];
+        precision = await prefs.loadPrecision();
+      }
+    } catch (error) {
+      debugPrint('No se pudo leer el perfil invisible: $error');
+    }
+    return MatchProfile(
+      country: ubicacion?.pais,
+      city: ubicacion?.ciudad,
+      interests: interests,
+      cityGeo: ubicacion?.centroCiudad,
+      // E6-04: el cuadro de 500 m solo sale del teléfono si lo elegiste.
+      fineGeo: precision == LocationPrecision.fine ? ubicacion?.cuadro500m : null,
+    );
+  }
+
+  /// E7: entrar o salir de una sala. Cancela la búsqueda vigente y cambia el contador.
+  Future<void> changeRoom(String? newRoom) async {
+    if (_room == newRoom) return;
+
+    if (isSearching || isStarting) {
+      await stopSearching();
+    }
+
+    await _matchSubscription?.cancel();
+    _room = newRoom;
+    _watchCount();
     notifyListeners();
   }
 
