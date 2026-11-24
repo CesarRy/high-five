@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 
 /// Por qué no se pudo entrar a una sala.
 enum RoomError { invalidFormat, notFound, expired, failed }
@@ -96,11 +97,16 @@ class RoomService {
 
     try {
       await _checkActive(code);
+    } on FirebaseException catch (error) {
+      debugPrint('No se pudo leer la sala $code: ${error.code} ${error.message}');
+      throw const RoomException(RoomError.failed);
+    }
+
+    try {
       await _room(code).child('members/$_uid').set(true);
       return code;
-    } on RoomException {
-      rethrow;
     } on FirebaseException catch (error) {
+      debugPrint('No se pudo entrar a la sala $code: ${error.code} ${error.message}');
       // Si la sala venció entre la lectura y la escritura, las reglas la rechazan.
       if (error.code == 'permission-denied') {
         throw const RoomException(RoomError.expired);
@@ -120,9 +126,14 @@ class RoomService {
     }
   }
 
-  /// E7-03: salir es explícito; se borra la membresía y la presencia en la sala.
+  /// E7-03: salir es explícito. Primero se borra lo que tenga en la sala (solicitud
+  /// de encuentro y presencia) y al final la membresía: sin membresía, las reglas ya
+  /// no dejarían borrar lo anterior y quedaría huérfano en la cola.
   Future<void> leave(String code) async {
     final uid = _uid;
+    final request = _database.ref('matchmaking/room_$code/$uid');
+    await request.onDisconnect().cancel();
+    await request.remove();
     final presence = _room(code).child('presence/$uid');
     await presence.onDisconnect().cancel();
     await presence.remove();
@@ -136,7 +147,7 @@ class RoomService {
     final createdAt = meta['createdAt'];
     if (createdAt is! num) throw const RoomException(RoomError.notFound);
 
-    final offset = (await _database.ref('.info/serverTimeOffset').get()).value;
+    final offset = (await _database.ref('.info/serverTimeOffset').once()).snapshot.value;
     final now = DateTime.now().millisecondsSinceEpoch + ((offset as num?)?.toInt() ?? 0);
     if (createdAt.toInt() + lifetime.inMilliseconds < now) {
       throw const RoomException(RoomError.expired);

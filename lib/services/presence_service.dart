@@ -69,9 +69,17 @@ class PresenceService {
     final userRef = _activeRef;
     if (userRef == null) return;
 
-    await userRef.onDisconnect().cancel();
-    await userRef.remove();
+    // Se olvida antes de borrar: si el borrado falla, no se reintenta una referencia
+    // vieja (y el onDisconnect de Firebase la limpia igual al cerrar la conexión).
     _activeRef = null;
+    try {
+      await userRef.onDisconnect().cancel();
+      await userRef.remove();
+    } on FirebaseException catch (error) {
+      // E7: al salir de una sala, RoomService.leave ya la borró y sin membresía
+      // las reglas rechazan tocarla. No queda nada que limpiar.
+      if (error.code != 'permission-denied') rethrow;
+    }
   }
 
   /// Escucha cuántas otras personas están disponibles en el mismo alcance.

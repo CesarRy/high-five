@@ -309,9 +309,17 @@ class MatchmakingService {
     final requestRef = _activeRequestRef;
     if (requestRef == null) return;
 
-    await requestRef.onDisconnect().cancel();
-    await requestRef.remove();
+    // Se olvida antes de borrar: si el borrado falla, no se reintenta una referencia
+    // vieja (y el onDisconnect de Firebase la limpia igual al cerrar la conexión).
     _activeRequestRef = null;
+    try {
+      await requestRef.onDisconnect().cancel();
+      await requestRef.remove();
+    } on FirebaseException catch (error) {
+      // E7: al salir de una sala, RoomService.leave ya la borró y sin membresía
+      // las reglas rechazan tocarla. No queda nada que limpiar.
+      if (error.code != 'permission-denied') rethrow;
+    }
   }
 
   /// Guarda en la solicitud emparejada solo el resultado y borra los datos de entrada
