@@ -2,6 +2,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 
 import '../app_theme.dart';
+import '../services/affinity.dart';
 import '../services/matchmaking_service.dart';
 import '../viewmodels/instant_viewmodel.dart';
 
@@ -89,7 +90,11 @@ class _Contando extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Text(
-              '¡High five! · ${vm.match.deltaMs} ms',
+              [
+                '¡High five! · ${vm.match.deltaMs} ms',
+                if (vm.match.distanceKm case final km?)
+                  Affinity.formatDistance(km, fine: vm.match.distanceFine),
+              ].join(' · '),
               style: Tipos.texto(16, peso: FontWeight.w600),
             ),
           ),

@@ -19,19 +19,37 @@ class PresenceService {
     return _presenceRef.child(uid);
   }
 
+  /// E7: dentro de una sala la presencia va en `rooms/{code}/presence`, que solo
+  /// leen sus miembros. Así no aparece en el contador global ni expone el código.
+  DatabaseReference _roomPresenceRef(String room) =>
+      _database.ref('rooms/$room/presence');
+
+  /// El registro publicado por [startSearching], para poder borrarlo después.
+  DatabaseReference? _activeRef;
+
   /// Publica que este usuario está buscando.
   /// Firebase Auth proporciona el UID anónimo para identificar su registro.
   Future<void> startSearching({
     required ScopeOption scope,
     String? countryCode,
     String? cell,
+    String? room,
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       throw StateError('No hay una sesión de Firebase activa.');
     }
 
+    if (room != null) {
+      final roomRef = _roomPresenceRef(room).child(uid);
+      _activeRef = roomRef;
+      await roomRef.onDisconnect().remove();
+      await roomRef.set({'status': 'searching'});
+      return;
+    }
+
     final userRef = _userPresenceRef(uid);
+    _activeRef = userRef;
 
     final presence = <String, Object>{
       'status': 'searching',
@@ -48,12 +66,12 @@ class PresenceService {
 
   /// Deja de anunciar que este usuario está buscando.
   Future<void> stopSearching() async {
-    final uid = _auth.currentUser?.uid;
-    if (uid == null) return;
+    final userRef = _activeRef;
+    if (userRef == null) return;
 
-    final userRef = _userPresenceRef(uid);
     await userRef.onDisconnect().cancel();
     await userRef.remove();
+    _activeRef = null;
   }
 
   /// Escucha cuántas otras personas están disponibles en el mismo alcance.
@@ -61,8 +79,22 @@ class PresenceService {
     required ScopeOption scope,
     String? countryCode,
     String? cell,
+    String? room,
   }) {
     final ownUid = _auth.currentUser?.uid;
+
+    if (room != null) {
+      return _roomPresenceRef(room).onValue.map((event) {
+        final value = event.snapshot.value;
+        if (value is! Map) return 0;
+        return value.entries.where((entry) {
+          final data = entry.value;
+          return entry.key.toString() != ownUid &&
+              data is Map &&
+              data['status'] == 'searching';
+        }).length;
+      });
+    }
 
     return _presenceRef.onValue.map((event) {
       final value = event.snapshot.value;

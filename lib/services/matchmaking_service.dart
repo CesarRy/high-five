@@ -1,6 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import '../models/scope_option.dart';
+import 'affinity.dart';
 
 class MatchResult {
   const MatchResult({
@@ -9,6 +10,9 @@ class MatchResult {
     required this.deltaMs,
     this.partnerCountry,
     this.partnerCity,
+    this.sharedInterests = const [],
+    this.distanceKm,
+    this.distanceFine = false,
   });
 
   final String matchId;
@@ -18,6 +22,36 @@ class MatchResult {
   /// E5: de dónde es la otra persona (solo país y ciudad).
   final String? partnerCountry;
   final String? partnerCity;
+
+  /// E6-02: solo los intereses en común (nunca la lista completa del otro).
+  final List<String> sharedInterests;
+
+  /// E6-05: distancia calculada con lo que ambos permiten. `null` si no se pudo.
+  final double? distanceKm;
+
+  /// `true` si se usaron los cuadros de 500 m (ambos lo eligieron).
+  final bool distanceFine;
+}
+
+/// Lo que se manda con la solicitud: nunca coordenadas exactas.
+class MatchProfile {
+  const MatchProfile({
+    this.country,
+    this.city,
+    this.interests = const [],
+    this.cityGeo,
+    this.fineGeo,
+  });
+
+  final String? country;
+  final String? city;
+  final List<String> interests;
+
+  /// Centro de la ciudad.
+  final ({double lat, double lon})? cityGeo;
+
+  /// Cuadro de ~500 m. Solo si la persona eligió «500 m».
+  final ({double lat, double lon})? fineGeo;
 }
 
 class MatchmakingService {
@@ -34,11 +68,14 @@ class MatchmakingService {
 
   DatabaseReference? _activeRequestRef;
 
-  String _scopeKey({
+  static String scopeKey({
     required ScopeOption scope,
     String? countryCode,
     String? cell,
+    String? room,
   }) {
+    // E7: dentro de una sala, solo se busca entre sus miembros.
+    if (room != null) return 'room_$room';
     return switch (scope) {
       ScopeOption.world => 'world',
       ScopeOption.country => 'country_${countryCode ?? 'unknown'}',
@@ -59,16 +96,18 @@ class MatchmakingService {
     required ScopeOption scope,
     String? countryCode,
     String? cell,
+    String? room,
   }) {
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       throw StateError('No hay una sesión de Firebase activa.');
     }
 
-    final key = _scopeKey(
+    final key = scopeKey(
       scope: scope,
       countryCode: countryCode,
       cell: cell,
+      room: room,
     );
 
     return _requestRef(key, uid).onValue.map((event) {
@@ -91,6 +130,12 @@ class MatchmakingService {
         deltaMs: deltaMs.toInt(),
         partnerCountry: value['partnerCountry'] as String?,
         partnerCity: value['partnerCity'] as String?,
+        sharedInterests: [
+          if (value['sharedInterests'] is List)
+            ...(value['sharedInterests'] as List).whereType<String>(),
+        ],
+        distanceKm: (value['distanceKm'] as num?)?.toDouble(),
+        distanceFine: value['distanceFine'] == true,
       );
     });
   }
@@ -100,18 +145,19 @@ class MatchmakingService {
     required ScopeOption scope,
     String? countryCode,
     String? cell,
-    String? myCountry,
-    String? myCity,
+    String? room,
+    MatchProfile profile = const MatchProfile(),
   }) async {
     final uid = _auth.currentUser?.uid;
     if (uid == null) {
       throw StateError('No hay una sesión de Firebase activa.');
     }
 
-    final key = _scopeKey(
+    final key = scopeKey(
       scope: scope,
       countryCode: countryCode,
       cell: cell,
+      room: room,
     );
     final queueRef = _queueRef(key);
     final requestRef = _requestRef(key, uid);
@@ -125,8 +171,13 @@ class MatchmakingService {
       'requestId': requestId,
       'requestedAt': ServerValue.timestamp,
       // E5: se guardan para que la otra persona vea de dónde eres.
-      'country': ?myCountry,
-      'city': ?myCity,
+      'country': ?profile.country,
+      'city': ?profile.city,
+      // E6: intereses y puntos aproximados. Solo sirven para calcular afinidad y
+      // distancia dentro de la transacción; al otro le llegan los resultados.
+      if (profile.interests.isNotEmpty) 'interests': profile.interests,
+      if (profile.cityGeo case final g?) 'cityGeo': {'lat': g.lat, 'lon': g.lon},
+      if (profile.fineGeo case final g?) 'fineGeo': {'lat': g.lat, 'lon': g.lon},
     });
 
     final ownSnapshot = await requestRef.get();
@@ -183,11 +234,21 @@ class MatchmakingService {
         }
       }
 
-      candidates.sort((a, b) {
-        final aTime = _timestamp(a.value['requestedAt'])!;
-        final bTime = _timestamp(b.value['requestedAt'])!;
-        return (ownTime - aTime).abs().compareTo((ownTime - bTime).abs());
-      });
+      // E6-02: primero quien comparte más intereses; si empatan, el más cercano en tiempo.
+      final ownInterests = _list(ownRequest['interests']);
+      int sharedWith(Map<String, dynamic> other) =>
+          Affinity.shared(ownInterests, _list(other['interests'])).length;
+      int deltaWith(Map<String, dynamic> other) =>
+          (ownTime - _timestamp(other['requestedAt'])!).abs();
+
+      candidates.sort(
+        (a, b) => Affinity.compareCandidates(
+          sharedA: sharedWith(a.value),
+          deltaA: deltaWith(a.value),
+          sharedB: sharedWith(b.value),
+          deltaB: deltaWith(b.value),
+        ),
+      );
 
       if (candidates.isEmpty) {
         // Retira solicitudes pendientes que ya quedaron fuera de la ventana.
@@ -211,6 +272,11 @@ class MatchmakingService {
       ]..sort();
 
       final matchId = '${requestIds[0]}_${requestIds[1]}';
+      final shared = Affinity.shared(
+        ownInterests,
+        _list(otherRequest['interests']),
+      );
+      final distance = Affinity.distanceBetween(ownRequest, otherRequest);
 
       ownRequest
         ..['status'] = 'matched'
@@ -219,6 +285,7 @@ class MatchmakingService {
         ..['deltaMs'] = deltaMs
         ..['partnerCountry'] = otherRequest['country']
         ..['partnerCity'] = otherRequest['city'];
+      _attachSharedResult(ownRequest, shared, distance);
 
       otherRequest
         ..['status'] = 'matched'
@@ -227,6 +294,7 @@ class MatchmakingService {
         ..['deltaMs'] = deltaMs
         ..['partnerCountry'] = ownRequest['country']
         ..['partnerCity'] = ownRequest['city'];
+      _attachSharedResult(otherRequest, shared, distance);
 
       return Transaction.success(queue);
     }, applyLocally: false);
@@ -244,6 +312,32 @@ class MatchmakingService {
     await requestRef.onDisconnect().cancel();
     await requestRef.remove();
     _activeRequestRef = null;
+  }
+
+  /// Guarda en la solicitud emparejada solo el resultado y borra los datos de entrada
+  /// (intereses y puntos): así no quedan a la vista mientras dura el encuentro.
+  static void _attachSharedResult(
+    Map<String, dynamic> request,
+    List<String> shared,
+    ({double km, bool fine})? distance,
+  ) {
+    request
+      ..remove('interests')
+      ..remove('cityGeo')
+      ..remove('fineGeo')
+      ..['sharedInterests'] = shared.isEmpty ? null : shared;
+    if (distance != null) {
+      request
+        ..['distanceKm'] = double.parse(distance.km.toStringAsFixed(1))
+        ..['distanceFine'] = distance.fine;
+    }
+  }
+
+  static List<Object?> _list(Object? value) {
+    if (value is List) return value;
+    // RTDB puede devolver listas como mapas {0: …, 1: …}.
+    if (value is Map) return value.values.toList();
+    return const [];
   }
 
   static int? _timestamp(Object? value) {
