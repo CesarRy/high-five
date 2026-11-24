@@ -78,6 +78,7 @@ class _HomeViewState extends State<HomeView> {
     _roomViewModel = RoomViewModel(
       service: RoomService(),
       preferences: preferences,
+      beforeLeave: () => _presenceViewModel.changeRoom(null),
     );
     _roomViewModel.addListener(_syncRoom);
 

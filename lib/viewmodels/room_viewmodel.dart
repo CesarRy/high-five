@@ -8,11 +8,17 @@ class RoomViewModel extends ChangeNotifier {
   RoomViewModel({
     required RoomService service,
     required UserPreferencesRepository preferences,
+    this.beforeLeave,
   })  : _service = service,
         _preferences = preferences;
 
   final RoomService _service;
   final UserPreferencesRepository _preferences;
+
+  /// Se llama justo antes de salir de una sala. La búsqueda tiene que dejar de
+  /// escuchar la sala antes: sin membresía, Firebase corta esas escuchas con
+  /// «permiso denegado» y la app lo mostraría como error.
+  final Future<void> Function()? beforeLeave;
 
   String? code;
   bool isBusy = false;
@@ -46,6 +52,7 @@ class RoomViewModel extends ChangeNotifier {
     isBusy = true;
     notifyListeners();
     try {
+      await beforeLeave?.call();
       await _service.leave(current);
     } catch (error) {
       debugPrint('No se pudo salir de la sala en Firebase: $error');
@@ -68,6 +75,7 @@ class RoomViewModel extends ChangeNotifier {
       final previous = code;
       final next = await action();
       if (previous != null && previous != next) {
+        await beforeLeave?.call();
         await _service.leave(previous);
       }
       await _preferences.saveRoom(next);

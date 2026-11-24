@@ -184,6 +184,9 @@ class _RoomSheetState extends State<RoomSheet> {
         ListenableBuilder(
           listenable: _codeController,
           builder: (context, _) => FilledButton(
+            // El tema usa ancho completo (Size.fromHeight); dentro de una Row
+            // eso es ancho infinito y el panel no se dibuja.
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 56)),
             onPressed: vm.isBusy || _codeController.text.length != 4
                 ? null
                 : _join,
