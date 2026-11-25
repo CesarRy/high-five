@@ -59,6 +59,12 @@ class MatchProfile {
   final ({double lat, double lon})? fineGeo;
 }
 
+class MatchmakingBlocked implements Exception {
+  const MatchmakingBlocked(this.remainingMinutes);
+
+  final int remainingMinutes;
+}
+
 class MatchmakingService {
   MatchmakingService({
     FirebaseAuth? auth,
@@ -146,6 +152,20 @@ class MatchmakingService {
     });
   }
 
+  /// E9: solo esta sesión puede consultar cuándo empezó su bloqueo.
+  Future<void> checkBlock() async {
+    final uid = _auth.currentUser!.uid;
+    final snapshot = await _database.ref('moderacion/$uid/ronda/bloqueo').get();
+    final startedAt = snapshot.value;
+    if (startedAt is! num) return;
+
+    final serverOffset = await _database.ref('.info/serverTimeOffset').onValue.first;
+    final offset = serverOffset.snapshot.value;
+    final now = DateTime.now().millisecondsSinceEpoch + (offset is num ? offset : 0);
+    final remaining = startedAt + const Duration(hours: 1).inMilliseconds - now;
+    if (remaining > 0) throw MatchmakingBlocked((remaining / 60000).ceil());
+  }
+
   /// Publica la solicitud y trata de emparejarla mediante una transacción.
   Future<void> requestMatch({
     required ScopeOption scope,
@@ -158,6 +178,8 @@ class MatchmakingService {
     if (uid == null) {
       throw StateError('No hay una sesión de Firebase activa.');
     }
+
+    await checkBlock();
 
     final key = scopeKey(
       scope: scope,
@@ -196,7 +218,10 @@ class MatchmakingService {
     final ownRequestSeed = Map<String, dynamic>.from(ownValue);
     await queueRef.get();
 
-    final transaction = await queueRef.runTransaction((currentData) {
+    final skipped = <String>{};
+    String? candidateUid;
+    Future<TransactionResult> attempt() => queueRef.runTransaction((currentData) {
+      candidateUid = null;
 
       final queue = <String, Map<String, dynamic>>{};
 
@@ -207,14 +232,15 @@ class MatchmakingService {
             Map<String, dynamic>.from(entry.value as Map);
           }
         }
+      } else if (currentData == null) {
+        // La primera llamada del SDK puede llegar sin la cola en memoria.
+        queue[uid] = Map<String, dynamic>.from(ownRequestSeed);
       }
 
-      queue.putIfAbsent(
-        uid,
-            () => Map<String, dynamic>.from(ownRequestSeed),
-      );
-
-      final ownRequest = queue[uid]!;
+      final ownRequest = queue[uid];
+      if (ownRequest == null || ownRequest['requestId'] != requestId) {
+        return Transaction.abort();
+      }
       if (ownRequest['status'] != 'waiting') {
         return Transaction.success(queue);
       }
@@ -227,7 +253,7 @@ class MatchmakingService {
       final candidates = <MapEntry<String, Map<String, dynamic>>>[];
 
       for (final entry in queue.entries) {
-        if (entry.key == uid || entry.value['status'] != 'waiting') {
+        if (entry.key == uid || skipped.contains(entry.key) || entry.value['status'] != 'waiting') {
           continue;
         }
 
@@ -268,6 +294,7 @@ class MatchmakingService {
       }
 
       final candidate = candidates.first;
+      candidateUid = candidate.key;
       final otherRequest = candidate.value;
       final otherTime = _timestamp(otherRequest['requestedAt'])!;
       final deltaMs = (ownTime - otherTime).abs();
@@ -304,10 +331,20 @@ class MatchmakingService {
 
       return Transaction.success(queue);
     }, applyLocally: false);
-    if (!transaction.committed) {
-      throw StateError(
-        'Firebase no confirmó la transacción de matchmaking.',
-      );
+    while (true) {
+      try {
+        final transaction = await attempt();
+        if (!transaction.committed) {
+          throw StateError('Firebase no confirmó la solicitud de búsqueda.');
+        }
+        return;
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') rethrow;
+        await checkBlock();
+        final rejected = candidateUid;
+        if (rejected == null || !skipped.add(rejected)) rethrow;
+        // Las reglas excluyen a esa sesión sin hacer públicos los reportes.
+      }
     }
   }
 
