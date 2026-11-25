@@ -140,7 +140,8 @@ class PresenceViewModel extends ChangeNotifier {
   /// Si la base local falla, el botón sigue funcionando (E10-05).
   Future<void> _registrarEncuentro(MatchResult result) async {
     try {
-      await _encounters?.saveMatch(result);
+      // E11: el centro de tu ciudad (no tu posición) para el arco del mapa.
+      await _encounters?.saveMatch(result, myCityGeo: ubicacion?.centroCiudad);
     } catch (error) {
       debugPrint('No se pudo guardar el encuentro en la bitácora: $error');
     }
