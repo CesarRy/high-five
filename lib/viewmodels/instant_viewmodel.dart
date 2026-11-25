@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 
 import '../repositories/user_preferences_repository.dart';
 import '../services/camera_service.dart';
@@ -8,6 +9,7 @@ import '../services/connection_service.dart';
 import '../services/matchmaking_service.dart';
 import '../services/photo_service.dart';
 import '../services/preferences_service.dart';
+import '../services/report_service.dart';
 
 /// Las etapas del instante, en orden.
 enum Etapa { preparando, contando, esperando, viendo, destruida }
@@ -46,6 +48,7 @@ class InstantViewModel extends ChangeNotifier {
     PhotoService? photos,
     ConnectionService? connections,
     UserPreferencesRepository? preferences,
+    this.reports,
   }) : camera = camera ?? CameraService(),
        _photos = photos ?? PhotoService(),
        _connections = connections ?? ConnectionService(),
@@ -56,6 +59,7 @@ class InstantViewModel extends ChangeNotifier {
   final CameraService camera;
   final PhotoService _photos;
   final ConnectionService _connections;
+  final ReportService? reports;
   final UserPreferencesRepository _preferences;
 
   Etapa etapa = Etapa.preparando;
@@ -73,9 +77,11 @@ class InstantViewModel extends ChangeNotifier {
   Conexion conexion = Conexion.preparando;
   String? instagramDelOtro;
   String? _miInstagram;
+  bool reportando = false;
 
   StreamSubscription<Uint8List>? _escucha;
   StreamSubscription<String?>? _escuchaConexion;
+  Future<void>? _registro;
   bool _terminado = false;
 
   Future<void> iniciar() async {
@@ -83,18 +89,23 @@ class InstantViewModel extends ChangeNotifier {
     unawaited(prepararConexion());
 
     // Escuchar desde ya: la foto del otro puede llegar antes de que termine nuestra cuenta.
-    _escucha = _photos
-        .escuchar(match.matchId, match.partnerUid)
-        .listen(
-          (jpg) {
-            debugPrint('Instante: llegó la foto del otro (${jpg.length} bytes)');
-            fotoDelOtro = jpg;
-          },
-          onError: (Object error) => debugPrint('Instante: error al escuchar: $error'),
-        );
+    _escucha = _photos.escuchar(match.matchId, match.partnerUid).listen(
+      (jpg) {
+        if (_terminado) return;
+        debugPrint('Instante: llegó la foto del otro (${jpg.length} bytes)');
+        fotoDelOtro = jpg;
+      },
+      onError: (Object error) =>
+          debugPrint('Instante: error al escuchar: $error'),
+    );
 
     // 1. Cámara + cuenta 3·2·1 + foto.
-    if (await camera.encender()) {
+    final camaraLista = await camera.encender();
+    if (_terminado) {
+      await camera.apagar();
+      return;
+    }
+    if (camaraLista) {
       etapa = Etapa.contando;
       for (segundos = 3; segundos > 0; segundos--) {
         notifyListeners();
@@ -103,13 +114,19 @@ class InstantViewModel extends ChangeNotifier {
       }
       try {
         final foto = await camera.sacarFoto();
+        if (_terminado) return;
         await _photos.enviar(match.matchId, foto);
+        if (_terminado) {
+          await _borrarMiFoto();
+          return;
+        }
         debugPrint('Instante: foto enviada (${foto.length} bytes)');
       } catch (error) {
         debugPrint('No se pudo enviar la foto: $error');
       }
       await camera.apagar();
     }
+    if (_terminado) return;
 
     // 2. Esperar la foto del otro (hasta 20 s: en algunos teléfonos la cámara tarda en abrir).
     etapa = Etapa.esperando;
@@ -135,17 +152,21 @@ class InstantViewModel extends ChangeNotifier {
 
   /// 4. La foto desaparece: de la pantalla, de la memoria y de Firebase.
   Future<void> _destruir() async {
-    fotoDelOtro = null;
+    _soltarFoto();
     etapa = Etapa.destruida;
     notifyListeners();
-    await _photos.borrarMia(match.matchId);
+    await _escucha?.cancel();
+    await _borrarMiFoto();
   }
+
+  Future<void> _registrarParticipante() =>
+      _registro ??= _connections.join(match.matchId, match.scopeKey);
 
   /// E8: me registro en el encuentro y veo si tengo un Instagram para compartir.
   Future<void> prepararConexion() async {
     try {
+      await _registrarParticipante();
       _miInstagram = await _preferences.loadInstagram();
-      await _connections.join(match.matchId, match.scopeKey);
       _cambiarConexion(
         _miInstagram == null ? Conexion.sinInstagram : Conexion.disponible,
       );
@@ -159,7 +180,9 @@ class InstantViewModel extends ChangeNotifier {
   /// entera a menos que ella también acepte (E8-03, lo garantizan las reglas).
   Future<void> conectar() async {
     final instagram = _miInstagram;
-    if (conexion != Conexion.disponible || instagram == null) return;
+    if (_terminado || conexion != Conexion.disponible || instagram == null) {
+      return;
+    }
     _cambiarConexion(Conexion.esperando);
     try {
       await _connections.connect(match.matchId, instagram);
@@ -168,7 +191,7 @@ class InstantViewModel extends ChangeNotifier {
           .watchPartner(match.matchId, match.partnerUid)
           .listen(
             (suyo) {
-              if (suyo == null) return;
+              if (_terminado || suyo == null) return;
               instagramDelOtro = suyo;
               _cambiarConexion(Conexion.conectados);
             },
@@ -192,23 +215,61 @@ class InstantViewModel extends ChangeNotifier {
   /// E8-04: al salir, la intención y el registro se borran; nada queda activo.
   Future<void> _salirDeConexion() async {
     try {
+      await _registro;
       await _connections.leave(match.matchId);
     } catch (error) {
       debugPrint('Conectar: no se pudo limpiar: $error');
     }
   }
 
+  Future<bool> reportar() async {
+    if (_terminado) return false;
+    reportando = true;
+    _detenerInstante();
+    notifyListeners();
+    try {
+      await _enviarReporte().timeout(const Duration(seconds: 8));
+      return true;
+    } catch (error) {
+      debugPrint('No se pudo confirmar el reporte: $error');
+      return false;
+    }
+  }
+
+  Future<void> _enviarReporte() async {
+    await _registrarParticipante();
+    await (reports ?? ReportService()).report(match.matchId, match.partnerUid);
+  }
+
+  void _soltarFoto() {
+    final foto = fotoDelOtro;
+    fotoDelOtro = null;
+    if (foto != null) unawaited(MemoryImage(foto).evict());
+  }
+
+  Future<void> _borrarMiFoto() async {
+    try {
+      await _photos.borrarMia(match.matchId);
+    } catch (error) {
+      debugPrint('No se pudo borrar la foto: $error');
+    }
+  }
+
+  void _detenerInstante() {
+    if (_terminado) return;
+    _terminado = true;
+    _soltarFoto();
+    instagramDelOtro = null;
+    unawaited(_escucha?.cancel());
+    unawaited(_escuchaConexion?.cancel());
+    unawaited(camera.apagar());
+    unawaited(_borrarMiFoto());
+  }
+
   @override
   void dispose() {
-    _terminado = true;
-    fotoDelOtro = null;
-    instagramDelOtro = null;
-    _escuchaConexion?.cancel();
+    _detenerInstante();
     unawaited(_salirDeConexion());
-    _escucha?.cancel();
-    camera.apagar();
-    // Si se sale antes de tiempo, igual se borra la foto propia.
-    unawaited(_photos.borrarMia(match.matchId));
     super.dispose();
   }
 }
