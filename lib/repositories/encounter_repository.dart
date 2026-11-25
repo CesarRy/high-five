@@ -37,7 +37,12 @@ class EncounterRepository {
   }
 
   /// Atajo para el resultado de Firebase.
-  Future<bool> saveMatch(MatchResult match, {DateTime? at}) {
+  /// [myCityGeo] es el centro de tu ciudad en ese momento (E11), nunca tu posición.
+  Future<bool> saveMatch(
+    MatchResult match, {
+    DateTime? at,
+    GeoPoint? myCityGeo,
+  }) {
     return save(
       EncounterRecord(
         matchId: match.matchId,
@@ -47,8 +52,21 @@ class EncounterRepository {
         city: match.partnerCity,
         distanceKm: match.distanceKm,
         sharedInterests: match.sharedInterests,
+        myCityGeo: myCityGeo,
       ),
     );
+  }
+
+  /// E11: guarda el centro de la ciudad de la otra persona, ya resuelto en el teléfono.
+  Future<void> setPartnerCityGeo(String matchId, GeoPoint geo) async {
+    final db = await _database.database;
+    final rows = await db.update(
+      'encounters',
+      {'partner_lat': geo.lat, 'partner_lon': geo.lon},
+      where: 'match_id = ?',
+      whereArgs: [matchId],
+    );
+    if (rows > 0) _changes.add(null);
   }
 
   /// Marca que la foto del otro sí llegó a verse (la foto no se guarda).

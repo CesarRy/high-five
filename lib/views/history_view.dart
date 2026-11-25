@@ -6,6 +6,7 @@ import 'package:high_five/app_theme.dart';
 import 'package:high_five/models/encounter_record.dart';
 import 'package:high_five/repositories/encounter_repository.dart';
 import 'package:high_five/viewmodels/history_viewmodel.dart';
+import 'package:high_five/views/map_view.dart';
 
 /// E10: la bitácora local. Lee del teléfono, así que funciona sin conexión.
 class HistoryView extends StatefulWidget {
@@ -37,6 +38,15 @@ class _HistoryViewState extends State<HistoryView> {
   void dispose() {
     _vm.dispose();
     super.dispose();
+  }
+
+  /// E11: el mapa se abre desde la bitácora y «Ver en la bitácora» vuelve aquí.
+  void _openMap() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => MapView(repository: widget.repository),
+      ),
+    );
   }
 
   Future<void> _confirmClear() async {
@@ -85,7 +95,7 @@ class _HistoryViewState extends State<HistoryView> {
           actions: [
             IconButton(
               tooltip: 'Mapa',
-              onPressed: widget.onMapPressed,
+              onPressed: widget.onMapPressed ?? _openMap,
               icon: const Icon(LucideIcons.map),
             ),
             if (_vm.stats.total > 0)

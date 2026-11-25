@@ -21,7 +21,7 @@ class LocalDatabase {
   /// La que usa la app.
   static final LocalDatabase instance = LocalDatabase();
 
-  static const int version = 1;
+  static const int version = 2;
 
   /// Cada versión del esquema y cómo llegar a ella desde la anterior.
   static final Map<int, Future<void> Function(DatabaseExecutor db)>
@@ -44,6 +44,13 @@ class LocalDatabase {
       await db.execute(
         'CREATE INDEX encounters_happened_at ON encounters (happened_at DESC)',
       );
+    },
+    // E11: centros de ciudad para dibujar el mapa. Son opcionales, así que los
+    // choques guardados con la versión 1 siguen siendo válidos (quedan en NULL).
+    2: (db) async {
+      for (final column in ['my_lat', 'my_lon', 'partner_lat', 'partner_lon']) {
+        await db.execute('ALTER TABLE encounters ADD COLUMN $column REAL');
+      }
     },
   };
 

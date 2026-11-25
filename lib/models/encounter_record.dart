@@ -1,5 +1,9 @@
 import 'dart:convert';
 
+/// Un punto del mapa. En la bitácora solo se guardan **centros de ciudad**,
+/// nunca la posición exacta de nadie.
+typedef GeoPoint = ({double lat, double lon});
+
 /// E10: lo que la bitácora guarda de un choque, en el teléfono.
 ///
 /// Solo datos permitidos: hora, ciudad/país ya reducidos, diferencia en ms,
@@ -16,6 +20,8 @@ class EncounterRecord {
     this.distanceKm,
     this.sharedInterests = const [],
     this.sawPhoto = false,
+    this.myCityGeo,
+    this.partnerCityGeo,
   });
 
   /// Clave local de SQLite. `null` antes de guardarse.
@@ -42,6 +48,12 @@ class EncounterRecord {
   /// Si llegó a verse la foto de la otra persona (la foto en sí no se guarda).
   final bool sawPhoto;
 
+  /// E11-02: centro de **tu** ciudad cuando chocaste (de donde sale el arco).
+  final GeoPoint? myCityGeo;
+
+  /// E11-02: centro de la ciudad de la otra persona (donde termina el arco).
+  final GeoPoint? partnerCityGeo;
+
   /// Un choque es válido si Firebase lo confirmó con un id y un tiempo con sentido.
   bool get isValid => matchId.isNotEmpty && deltaMs >= 0;
 
@@ -55,6 +67,10 @@ class EncounterRecord {
     'distance_km': distanceKm,
     'shared_interests': jsonEncode(sharedInterests),
     'saw_photo': sawPhoto ? 1 : 0,
+    'my_lat': myCityGeo?.lat,
+    'my_lon': myCityGeo?.lon,
+    'partner_lat': partnerCityGeo?.lat,
+    'partner_lon': partnerCityGeo?.lon,
   };
 
   factory EncounterRecord.fromRow(Map<String, Object?> row) {
@@ -73,8 +89,14 @@ class EncounterRecord {
           ? List<String>.from(jsonDecode(interests) as List)
           : const [],
       sawPhoto: row['saw_photo'] == 1,
+      myCityGeo: _geo(row['my_lat'], row['my_lon']),
+      partnerCityGeo: _geo(row['partner_lat'], row['partner_lon']),
     );
   }
+
+  static GeoPoint? _geo(Object? lat, Object? lon) => lat is num && lon is num
+      ? (lat: lat.toDouble(), lon: lon.toDouble())
+      : null;
 }
 
 /// Los números de arriba de la bitácora.
