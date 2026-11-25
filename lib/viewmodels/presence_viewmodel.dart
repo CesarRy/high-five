@@ -129,16 +129,16 @@ class PresenceViewModel extends ChangeNotifier {
   }
 
   Future<void> startSearching() async {
-    if (isSearching || isStarting) return;
+    if (isSearching || isStarting || matchResult != null) return;
 
     isStarting = true;
     errorMessage = null;
     matchResult = null;
     notifyListeners();
 
-    _watchMyMatch();
-
     try {
+      await _matchmakingService.checkBlock();
+      _watchMyMatch();
       await _service.startSearching(
         scope: _scope,
         countryCode: _countryCode,
@@ -166,6 +166,7 @@ class PresenceViewModel extends ChangeNotifier {
         });
       }
     } catch (error, stackTrace) {
+      await _matchSubscription?.cancel();
       debugPrint('Error al iniciar la búsqueda: $error');
       debugPrintStack(stackTrace: stackTrace);
 
@@ -181,7 +182,12 @@ class PresenceViewModel extends ChangeNotifier {
         debugPrint('Error al limpiar la presencia: $cleanupError');
       }
 
-      errorMessage = 'No se pudo iniciar la búsqueda: $error';
+      if (error is MatchmakingBlocked) {
+        errorMessage = 'Búsqueda bloqueada temporalmente. '
+            'Podrás volver a buscar en ${error.remainingMinutes} min.';
+      } else {
+        errorMessage = 'No se pudo iniciar la búsqueda. Inténtalo de nuevo.';
+      }
     } finally {
       isStarting = false;
       notifyListeners();
@@ -260,14 +266,15 @@ class PresenceViewModel extends ChangeNotifier {
     if (matchResult == null) return;
 
     try {
-      await _matchmakingService.cancelRequest();
-      matchResult = null;
+      await _matchSubscription?.cancel();
+      await _matchmakingService.cancelRequest().timeout(const Duration(seconds: 4));
       errorMessage = null;
     } catch (_) {
       errorMessage = 'No se pudo cerrar el encuentro.';
+    } finally {
+      matchResult = null;
+      notifyListeners();
     }
-
-    notifyListeners();
   }
 
   @override

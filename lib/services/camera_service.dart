@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
@@ -32,11 +33,16 @@ class CameraService {
   /// Saca la foto y la devuelve como bytes JPEG (en memoria, nunca en la galería).
   Future<Uint8List> sacarFoto() async {
     final archivo = await controller!.takePicture();
-    return archivo.readAsBytes();
+    try {
+      return await archivo.readAsBytes();
+    } finally {
+      await File(archivo.path).delete();
+    }
   }
 
   Future<void> apagar() async {
-    await controller?.dispose();
+    final active = controller;
     controller = null;
+    await active?.dispose();
   }
 }

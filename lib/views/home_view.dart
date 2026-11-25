@@ -55,12 +55,16 @@ class _HomeViewState extends State<HomeView> {
 
     // E4: un segundo para ver «¡High five!» y se abre el instante (cámara, foto, 5 s).
     Future<void>.delayed(const Duration(milliseconds: 1100), () async {
-      if (!mounted) return;
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => InstantView(match: match)),
+      if (!mounted || _presenceViewModel.matchResult?.matchId != match.matchId) return;
+      final notice = await Navigator.of(context).push(
+        MaterialPageRoute<String>(builder: (_) => InstantView(match: match)),
       );
+      if (!mounted) return;
       // Al volver del instante, el encuentro se cierra y el botón queda listo.
       await _presenceViewModel.finishEncounter();
+      if (mounted && notice != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(notice)));
+      }
     });
   }
 

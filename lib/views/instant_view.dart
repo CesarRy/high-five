@@ -10,16 +10,17 @@ import '../viewmodels/instant_viewmodel.dart';
 
 /// E4: la pantalla del instante. Dibuja la etapa en la que está el [InstantViewModel].
 class InstantView extends StatefulWidget {
-  const InstantView({super.key, required this.match});
+  const InstantView({super.key, required this.match, this.viewModel});
 
   final MatchResult match;
+  final InstantViewModel? viewModel;
 
   @override
   State<InstantView> createState() => _InstantViewState();
 }
 
 class _InstantViewState extends State<InstantView> {
-  late final _vm = InstantViewModel(match: widget.match);
+  late final _vm = widget.viewModel ?? InstantViewModel(match: widget.match);
 
   @override
   void initState() {
@@ -33,26 +34,80 @@ class _InstantViewState extends State<InstantView> {
     super.dispose();
   }
 
+  Future<void> _confirmarReporte() async {
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('¿Reportar este encuentro?'),
+        content: const Text(
+          'Se cerrará el encuentro y dejarás de emparejarte con esta sesión.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Reportar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmado != true) return;
+
+    final enviado = await _vm.reportar();
+    if (!mounted) return;
+    Navigator.pop(
+      context,
+      enviado
+          ? 'Reporte enviado. Ya no volverán a emparejarse.'
+          : 'Encuentro cerrado. No se pudo confirmar el reporte.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colores.fondo,
-      body: ListenableBuilder(
-        listenable: _vm,
-        builder: (context, _) => switch (_vm.etapa) {
-          Etapa.preparando => const Center(
-            child: CircularProgressIndicator(color: Colores.choque),
-          ),
-          Etapa.contando => _Contando(_vm),
-          Etapa.esperando => Center(
-            child: Text(
-              'Esperando su foto…',
-              style: Tipos.texto(17, color: Colores.textoSecundario),
-            ),
-          ),
-          Etapa.viendo => _Viendo(_vm),
-          Etapa.destruida => _Destruida(_vm),
-        },
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) => PopScope<String>(
+        canPop: !_vm.reportando,
+        child: Scaffold(
+          backgroundColor: Colores.fondo,
+          body: _vm.reportando
+              ? const Center(child: Text('Cerrando el encuentro…'))
+              : switch (_vm.etapa) {
+                  Etapa.preparando => const Center(
+                    child: CircularProgressIndicator(color: Colores.choque),
+                  ),
+                  Etapa.contando => _Contando(_vm),
+                  Etapa.esperando => Center(
+                    child: Text(
+                      'Esperando su foto…',
+                      style: Tipos.texto(17, color: Colores.textoSecundario),
+                    ),
+                  ),
+                  Etapa.viendo => _Viendo(_vm),
+                  Etapa.destruida => _Destruida(_vm),
+                },
+          bottomNavigationBar: _vm.reportando
+              ? null
+              : SafeArea(
+                  top: false,
+                  child: Center(
+                    heightFactor: 1,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colores.aviso,
+                      ),
+                      onPressed: _confirmarReporte,
+                      icon: const Icon(LucideIcons.flag, size: 16),
+                      label: const Text('Reportar'),
+                    ),
+                  ),
+                ),
+        ),
       ),
     );
   }

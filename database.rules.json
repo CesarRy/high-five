@@ -27,6 +27,7 @@
         ".read": "auth != null && (!$scopeKey.beginsWith('room_') || root.child('rooms').child($scopeKey.replace('room_', '')).child('members').child(auth.uid).val() === true)",
         ".write": "auth != null && (!$scopeKey.beginsWith('room_') || root.child('rooms').child($scopeKey.replace('room_', '')).child('members').child(auth.uid).val() === true)",
         "$uid": {
+          ".validate": "newData.child('requestId').isString() && newData.child('requestedAt').isNumber() && ((newData.child('status').val() === 'waiting' && ((newData.child('status').val() === data.child('status').val() && newData.child('requestId').val() === data.child('requestId').val() && newData.child('requestedAt').val() === data.child('requestedAt').val()) || (auth.uid === $uid && (!root.child('moderacion').child($uid).child('ronda/bloqueo').exists() || root.child('moderacion').child($uid).child('ronda/bloqueo').val() <= now - 3600000)))) || (newData.child('status').val() === 'matched' && ((newData.child('status').val() === data.child('status').val() && newData.child('requestId').val() === data.child('requestId').val() && newData.child('requestedAt').val() === data.child('requestedAt').val() && newData.child('partnerUid').val() === data.child('partnerUid').val() && newData.child('matchId').val() === data.child('matchId').val()) || (newData.child('matchId').isString() && newData.child('partnerUid').isString() && newData.child('partnerUid').val() !== $uid && (auth.uid === $uid || auth.uid === newData.child('partnerUid').val()) && data.child('status').val() === 'waiting' && data.parent().child(newData.child('partnerUid').val()).child('status').val() === 'waiting' && newData.child('requestId').val() === data.child('requestId').val() && newData.child('requestedAt').val() === data.child('requestedAt').val() && (newData.child('matchId').val() === newData.child('requestId').val() + '_' + data.parent().child(newData.child('partnerUid').val()).child('requestId').val() || newData.child('matchId').val() === data.parent().child(newData.child('partnerUid').val()).child('requestId').val() + '_' + newData.child('requestId').val()) && newData.parent().child(newData.child('partnerUid').val()).child('status').val() === 'matched' && newData.parent().child(newData.child('partnerUid').val()).child('partnerUid').val() === $uid && newData.parent().child(newData.child('partnerUid').val()).child('matchId').val() === newData.child('matchId').val() && (!root.child('moderacion').child($uid).child('ronda/bloqueo').exists() || root.child('moderacion').child($uid).child('ronda/bloqueo').val() <= now - 3600000) && (!root.child('moderacion').child(newData.child('partnerUid').val()).child('ronda/bloqueo').exists() || root.child('moderacion').child(newData.child('partnerUid').val()).child('ronda/bloqueo').val() <= now - 3600000) && !root.child('moderacion').child($uid).child('vetos').child(newData.child('partnerUid').val()).exists() && !root.child('moderacion').child(newData.child('partnerUid').val()).child('vetos').child($uid).exists()))))",
           "interests": {
             ".validate": "newData.hasChildren() && !newData.hasChild('5')"
           },
@@ -87,6 +88,32 @@
         }
       }
     },
+    "moderacion": {
+      "$target": {
+        "vetos": {
+          "$autor": {
+            ".read": "auth != null && auth.uid === $autor",
+            ".write": "auth != null && auth.uid === $autor && $target !== $autor && !data.exists() && newData.isString() && root.child('encuentros').child(newData.val()).child('miembros').child($autor).isString() && root.child('matchmaking').child(root.child('encuentros').child(newData.val()).child('miembros').child($autor).val()).child($autor).child('status').val() === 'matched' && root.child('matchmaking').child(root.child('encuentros').child(newData.val()).child('miembros').child($autor).val()).child($autor).child('matchId').val() === newData.val() && root.child('matchmaking').child(root.child('encuentros').child(newData.val()).child('miembros').child($autor).val()).child($autor).child('partnerUid').val() === $target && newData.parent().parent().child('ronda/fecha').val() === now && data.parent().parent().child('ronda/fecha').val() !== now"
+          }
+        },
+        "ronda": {
+          ".write": "auth != null && auth.uid !== $target && newData.exists() && !data.parent().child('vetos').child(auth.uid).exists() && newData.parent().child('vetos').child(auth.uid).exists()",
+          ".validate": "newData.hasChildren(['cantidad', 'fecha']) && newData.child('fecha').val() === now && ((!data.exists() && newData.child('cantidad').val() === 1) || (data.child('cantidad').val() < 3 && newData.child('cantidad').val() === data.child('cantidad').val() + 1) || (data.child('cantidad').val() === 3 && ((data.child('bloqueo').val() > now - 3600000 && newData.child('cantidad').val() === 3) || (data.child('bloqueo').val() <= now - 3600000 && newData.child('cantidad').val() === 1)))) && ((data.child('cantidad').val() === 2 && newData.child('bloqueo').val() === now) || (data.child('cantidad').val() !== 2 && newData.child('bloqueo').val() === data.child('bloqueo').val()))",
+          "cantidad": {
+            ".validate": "newData.isNumber()"
+          },
+          "fecha": {
+            ".validate": "newData.isNumber()"
+          },
+          "bloqueo": {
+            ".read": "auth != null && auth.uid === $target",
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
     "estadisticas": {
       ".read": "auth != null",
       "$hora": {
