@@ -222,12 +222,10 @@ class MatchmakingService {
 
     final skipped = <String>{};
     String? candidateUid;
-    Future<TransactionResult> attempt() => queueRef.runTransaction((currentData) {
-      candidateUid = null;
-
     String? newMatchId;
     final countries = <String>{};
-    final transaction = await queueRef.runTransaction((currentData) {
+    Future<TransactionResult> attempt() => queueRef.runTransaction((currentData) {
+      candidateUid = null;
       newMatchId = null;
       countries.clear();
       final queue = <String, Map<String, dynamic>>{};
@@ -347,7 +345,7 @@ class MatchmakingService {
         if (!transaction.committed) {
           throw StateError('Firebase no confirmó la solicitud de búsqueda.');
         }
-        return;
+        break;
       } on FirebaseException catch (error) {
         if (error.code != 'permission-denied') rethrow;
         await checkBlock();

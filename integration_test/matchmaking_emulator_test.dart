@@ -181,6 +181,14 @@ void main() {
       req.headers.set('Authorization', 'Bearer owner');
       req.write(DateTime.now().subtract(const Duration(minutes: 61)).millisecondsSinceEpoch);
       final response = await req.close();
+      await response.drain<void>();
+      expect(response.statusCode, 200);
+    } finally {
+      http.close();
+    }
+    await b.matchmaking.checkBlock();
+  });
+
   testWidgets('E12: los choques se agregan una vez y solo se leen los conteos', (_) async {
     final empty = await c.statistics.load();
     expect(empty.matches, 0);
@@ -206,8 +214,6 @@ void main() {
     } finally {
       http.close();
     }
-    await b.matchmaking.requestMatch(scope: ScopeOption.world);
-
     final pair = await Future.wait([
       a.requestAndWait(profile: const MatchProfile(country: 'PE')),
       b.requestAndWait(profile: const MatchProfile(country: 'CL')),
