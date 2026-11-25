@@ -86,6 +86,41 @@
           }
         }
       }
+    },
+    "estadisticas": {
+      ".read": "auth != null",
+      "$hora": {
+        ".validate": "newData.child('choques').isNumber() && newData.parent().parent().child('estadisticasControl').child($hora).child('choque').isString() && !root.child('estadisticasContadas').child(newData.parent().parent().child('estadisticasControl').child($hora).child('choque').val()).exists() && newData.parent().parent().child('estadisticasContadas').child(newData.parent().parent().child('estadisticasControl').child($hora).child('choque').val()).val() === $hora && newData.child('choques').val() === (data.child('choques').exists() ? data.child('choques').val() + 1 : 1)",
+        "choques": {
+          ".write": "auth != null && newData.isNumber()"
+        },
+        "paises": {
+          "$pais": {
+            ".write": "auth != null && newData.val() === true",
+            ".validate": "$pais.matches(/^[A-Z]{2}$/) && ($pais === root.child('matchmaking').child(newData.parent().parent().parent().parent().child('estadisticasControl').child($hora).child('alcance').val()).child(auth.uid).child('country').val() || $pais === root.child('matchmaking').child(newData.parent().parent().parent().parent().child('estadisticasControl').child($hora).child('alcance').val()).child(auth.uid).child('partnerCountry').val())"
+          }
+        }
+      }
+    },
+    "estadisticasControl": {
+      "$hora": {
+        ".write": "auth != null && newData.hasChildren(['choque', 'alcance'])",
+        ".validate": "$hora === (now - now % 3600000) + '' && newData.child('choque').isString() && newData.child('alcance').isString() && root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('status').val() === 'matched' && root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('matchId').val() === newData.child('choque').val() && root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('partnerUid').isString() && root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('partnerUid').val() !== auth.uid && root.child('matchmaking').child(newData.child('alcance').val()).child(root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('partnerUid').val()).child('status').val() === 'matched' && root.child('matchmaking').child(newData.child('alcance').val()).child(root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('partnerUid').val()).child('matchId').val() === newData.child('choque').val() && root.child('matchmaking').child(newData.child('alcance').val()).child(root.child('matchmaking').child(newData.child('alcance').val()).child(auth.uid).child('partnerUid').val()).child('partnerUid').val() === auth.uid && !root.child('estadisticasContadas').child(newData.child('choque').val()).exists() && newData.parent().parent().child('estadisticasContadas').child(newData.child('choque').val()).val() === $hora && newData.parent().parent().child('estadisticas').child($hora).child('choques').val() === (root.child('estadisticas').child($hora).child('choques').exists() ? root.child('estadisticas').child($hora).child('choques').val() + 1 : 1)",
+        "choque": {
+          ".validate": "newData.isString()"
+        },
+        "alcance": {
+          ".validate": "newData.isString()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "estadisticasContadas": {
+      "$choque": {
+        ".write": "auth != null && !data.exists() && newData.isString() && root.child('estadisticasControl').child(newData.val()).child('choque').val() !== $choque && newData.parent().parent().child('estadisticasControl').child(newData.val()).child('choque').val() === $choque"
+      }
     }
   }
 }
