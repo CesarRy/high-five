@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../app_theme.dart';
 import '../models/instagram_handle.dart';
+import '../repositories/encounter_repository.dart';
 import '../services/affinity.dart';
 import '../services/matchmaking_service.dart';
 import '../viewmodels/instant_viewmodel.dart';
@@ -20,7 +21,12 @@ class InstantView extends StatefulWidget {
 }
 
 class _InstantViewState extends State<InstantView> {
-  late final _vm = widget.viewModel ?? InstantViewModel(match: widget.match);
+  late final _vm =
+      widget.viewModel ??
+      InstantViewModel(
+        match: widget.match,
+        encounters: EncounterRepository.instance,
+      );
 
   @override
   void initState() {

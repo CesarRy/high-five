@@ -1,110 +1,218 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:high_five/app_theme.dart';
+import 'package:high_five/models/encounter_record.dart';
+import 'package:high_five/repositories/encounter_repository.dart';
+import 'package:high_five/viewmodels/history_viewmodel.dart';
 
-class HistoryView extends StatelessWidget {
+/// E10: la bitácora local. Lee del teléfono, así que funciona sin conexión.
+class HistoryView extends StatefulWidget {
   const HistoryView({
     super.key,
+    required this.repository,
     this.onBack,
     this.onMapPressed,
   });
 
+  final EncounterRepository repository;
   final VoidCallback? onBack;
   final VoidCallback? onMapPressed;
 
-  static const _todayEncounters = [
-    _EncounterEntry(
-      countryCode: 'JP',
-      location: 'Tokio, Japón',
-      time: '14:32',
-      timeDifference: '197 ms',
-      distance: '15.432 km',
-      sharedInterests: ['Música', 'Cine'],
-      socialHandle: '@ana_music',
-      socialNetwork: 'Instagram',
-      sawPhoto: true,
-    ),
-    _EncounterEntry(
-      countryCode: 'PE',
-      location: 'Arequipa, Perú',
-      time: '11:08',
-      timeDifference: '82 ms',
-      distance: '765 km',
-      sharedInterests: ['Viajes'],
-      sawPhoto: true,
-    ),
-  ];
+  @override
+  State<HistoryView> createState() => _HistoryViewState();
+}
 
-  static const _yesterdayEncounters = [
-    _EncounterEntry(
-      countryCode: 'BR',
-      location: 'São Paulo, Brasil',
-      time: '20:15',
-      timeDifference: '304 ms',
-      distance: '3.482 km',
-      sharedInterests: ['Videojuegos'],
-      sawPhoto: false,
-    ),
-  ];
+class _HistoryViewState extends State<HistoryView> {
+  late final _vm = HistoryViewModel(repository: widget.repository);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colores.fondo,
-        surfaceTintColor: Colors.transparent,
-        foregroundColor: Colores.texto,
-        centerTitle: true,
-        leading: IconButton(
-          tooltip: 'Volver',
-          onPressed: onBack ?? () => Navigator.of(context).maybePop(),
-          icon: const Icon(LucideIcons.arrowLeft),
-        ),
-        title: Text(
-          'Bitácora',
-          style: Tipos.texto(16, peso: FontWeight.w600),
+  void initState() {
+    super.initState();
+    unawaited(_vm.load());
+  }
+
+  @override
+  void dispose() {
+    _vm.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmClear() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Borrar tu bitácora?'),
+        content: const Text(
+          'Se eliminarán todos tus choques y tu récord de este teléfono. '
+          'No se puede deshacer.',
         ),
         actions: [
-          IconButton(
-            tooltip: 'Mapa',
-            onPressed: onMapPressed,
-            icon: const Icon(LucideIcons.map),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Borrar'),
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-        children: [
-          const Row(
-            children: [
-              Expanded(
-                child: _HistoryStat(value: '24', label: 'choques'),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: _HistoryStat(value: '9', label: 'países'),
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: _HistoryStat(
-                  value: '82 ms',
-                  label: 'tu récord',
-                  highlighted: true,
-                ),
-              ),
-            ],
+    );
+    if (confirmed == true) await _vm.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: _vm,
+      builder: (context, _) => Scaffold(
+        appBar: AppBar(
+          backgroundColor: Colores.fondo,
+          surfaceTintColor: Colors.transparent,
+          foregroundColor: Colores.texto,
+          centerTitle: true,
+          leading: IconButton(
+            tooltip: 'Volver',
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            icon: const Icon(LucideIcons.arrowLeft),
           ),
-          const SizedBox(height: 20),
+          title: Text(
+            'Bitácora',
+            style: Tipos.texto(16, peso: FontWeight.w600),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Mapa',
+              onPressed: widget.onMapPressed,
+              icon: const Icon(LucideIcons.map),
+            ),
+            if (_vm.stats.total > 0)
+              IconButton(
+                tooltip: 'Borrar bitácora',
+                onPressed: _confirmClear,
+                icon: const Icon(LucideIcons.trash2),
+              ),
+          ],
+        ),
+        body: switch (_vm.status) {
+          HistoryStatus.loading => const Center(
+            child: CircularProgressIndicator(),
+          ),
+          HistoryStatus.error => _Message(
+            icon: LucideIcons.triangleAlert,
+            title: _vm.errorMessage ?? 'Algo salió mal.',
+            action: FilledButton(
+              onPressed: _vm.load,
+              child: const Text('Reintentar'),
+            ),
+          ),
+          HistoryStatus.ready when _vm.isEmpty => const _Message(
+            icon: LucideIcons.hand,
+            title: 'Aún no hay choques',
+            subtitle: 'Cada high five que des quedará anotado aquí, '
+                'solo en tu teléfono.',
+          ),
+          HistoryStatus.ready => _HistoryList(vm: _vm),
+        },
+      ),
+    );
+  }
+}
+
+class _HistoryList extends StatelessWidget {
+  const _HistoryList({required this.vm});
+
+  final HistoryViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final best = vm.stats.bestDeltaMs;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _HistoryStat(
+                value: '${vm.stats.total}',
+                label: vm.stats.total == 1 ? 'choque' : 'choques',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _HistoryStat(
+                value: '${vm.stats.countries}',
+                label: vm.stats.countries == 1 ? 'país' : 'países',
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _HistoryStat(
+                value: best == null ? '—' : '$best ms',
+                label: 'tu récord',
+                highlighted: true,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        for (final day in vm.days) ...[
           _DaySection(
-            title: 'HOY',
-            encounters: _todayEncounters,
+            title: day.title,
+            encounters: day.encounters,
+            bestDeltaMs: best,
           ),
           const SizedBox(height: 16),
-          _DaySection(
-            title: 'AYER',
-            encounters: _yesterdayEncounters,
-          ),
         ],
+      ],
+    );
+  }
+}
+
+class _Message extends StatelessWidget {
+  const _Message({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.action,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 40, color: Colores.textoTenue),
+            const SizedBox(height: 16),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: Tipos.texto(17, peso: FontWeight.w600),
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: Tipos.texto(14, color: Colores.textoSecundario),
+              ),
+            ],
+            if (action != null) ...[
+              const SizedBox(height: 20),
+              action!,
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -164,10 +272,12 @@ class _DaySection extends StatelessWidget {
   const _DaySection({
     required this.title,
     required this.encounters,
+    this.bestDeltaMs,
   });
 
   final String title;
-  final List<_EncounterEntry> encounters;
+  final List<EncounterRecord> encounters;
+  final int? bestDeltaMs;
 
   @override
   Widget build(BuildContext context) {
@@ -180,7 +290,10 @@ class _DaySection extends StatelessWidget {
         ),
         const SizedBox(height: 4),
         for (final encounter in encounters)
-          _EncounterRow(encounter: encounter),
+          _EncounterRow(
+            encounter: encounter,
+            isRecord: encounter.deltaMs == bestDeltaMs,
+          ),
       ],
     );
   }
@@ -189,12 +302,20 @@ class _DaySection extends StatelessWidget {
 class _EncounterRow extends StatelessWidget {
   const _EncounterRow({
     required this.encounter,
+    this.isRecord = false,
   });
 
-  final _EncounterEntry encounter;
+  final EncounterRecord encounter;
+  final bool isRecord;
 
   @override
   Widget build(BuildContext context) {
+    final distance = encounter.distanceKm;
+    final details = [
+      '${encounter.deltaMs} ms',
+      if (distance != null) HistoryViewModel.formatDistance(distance),
+    ].join(' · ');
+
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 14),
       decoration: const BoxDecoration(
@@ -215,7 +336,7 @@ class _EncounterRow extends StatelessWidget {
               border: Border.all(color: Colores.linea),
             ),
             child: Text(
-              encounter.countryCode,
+              encounter.countryCode ?? '··',
               style: Tipos.mono(13, peso: FontWeight.w600),
             ),
           ),
@@ -228,14 +349,14 @@ class _EncounterRow extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        encounter.location,
+                        encounter.city ?? 'Ciudad desconocida',
                         overflow: TextOverflow.ellipsis,
                         style: Tipos.texto(15, peso: FontWeight.w600),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      encounter.time,
+                      HistoryViewModel.formatTime(encounter.happenedAt),
                       style: Tipos.texto(
                         12,
                         color: Colores.textoTenue,
@@ -250,33 +371,35 @@ class _EncounterRow extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '${encounter.timeDifference} · ${encounter.distance}',
+                      details,
                       style: Tipos.mono(
                         11,
-                        color: Colores.textoSecundario,
+                        color: isRecord
+                            ? Colores.senal
+                            : Colores.textoSecundario,
                       ),
                     ),
+                    if (isRecord)
+                      const _Tag(label: 'récord', color: Colores.senal),
                     for (final interest in encounter.sharedInterests)
-                      _InterestTag(label: interest),
+                      _Tag(label: interest, color: Colores.choque),
                   ],
                 ),
-                if (encounter.socialHandle != null) ...[
-                  const SizedBox(height: 8),
-                  _SocialTag(
-                    handle: encounter.socialHandle!,
-                    network: encounter.socialNetwork!,
-                  ),
-                ],
               ],
             ),
           ),
           const SizedBox(width: 8),
-          Icon(
-            encounter.sawPhoto ? LucideIcons.camera : LucideIcons.cameraOff,
-            size: 17,
-            color: encounter.sawPhoto
-                ? Colores.textoSecundario
-                : Colores.textoTenue,
+          Tooltip(
+            message: encounter.sawPhoto
+                ? 'Viste su foto (ya no existe)'
+                : 'No llegó a verse una foto',
+            child: Icon(
+              encounter.sawPhoto ? LucideIcons.camera : LucideIcons.cameraOff,
+              size: 17,
+              color: encounter.sawPhoto
+                  ? Colores.textoSecundario
+                  : Colores.textoTenue,
+            ),
           ),
         ],
       ),
@@ -284,87 +407,27 @@ class _EncounterRow extends StatelessWidget {
   }
 }
 
-class _InterestTag extends StatelessWidget {
-  const _InterestTag({
+class _Tag extends StatelessWidget {
+  const _Tag({
     required this.label,
+    required this.color,
   });
 
   final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: Colores.choque.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,
-        style: Tipos.texto(10, color: Colores.choque),
+        style: Tipos.texto(10, color: color),
       ),
     );
   }
-}
-
-class _SocialTag extends StatelessWidget {
-  const _SocialTag({
-    required this.handle,
-    required this.network,
-  });
-
-  final String handle;
-  final String network;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(7, 4, 9, 4),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: Colores.choque.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            LucideIcons.userCheck,
-            size: 13,
-            color: Colores.choque,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            '$handle · $network',
-            style: Tipos.mono(11, color: Colores.choque),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EncounterEntry {
-  const _EncounterEntry({
-    required this.countryCode,
-    required this.location,
-    required this.time,
-    required this.timeDifference,
-    required this.distance,
-    required this.sharedInterests,
-    required this.sawPhoto,
-    this.socialHandle,
-    this.socialNetwork,
-  });
-
-  final String countryCode;
-  final String location;
-  final String time;
-  final String timeDifference;
-  final String distance;
-  final List<String> sharedInterests;
-  final bool sawPhoto;
-  final String? socialHandle;
-  final String? socialNetwork;
 }

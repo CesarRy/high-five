@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 
+import '../repositories/encounter_repository.dart';
 import '../repositories/user_preferences_repository.dart';
 import '../services/camera_service.dart';
 import '../services/connection_service.dart';
@@ -49,7 +50,9 @@ class InstantViewModel extends ChangeNotifier {
     ConnectionService? connections,
     UserPreferencesRepository? preferences,
     this.reports,
-  }) : camera = camera ?? CameraService(),
+    EncounterRepository? encounters,
+  }) : _encounters = encounters,
+       camera = camera ?? CameraService(),
        _photos = photos ?? PhotoService(),
        _connections = connections ?? ConnectionService(),
        _preferences =
@@ -61,6 +64,9 @@ class InstantViewModel extends ChangeNotifier {
   final ConnectionService _connections;
   final ReportService? reports;
   final UserPreferencesRepository _preferences;
+
+  /// E10: para anotar en la bitácora que la foto se vio (la foto no se guarda).
+  final EncounterRepository? _encounters;
 
   Etapa etapa = Etapa.preparando;
 
@@ -142,12 +148,21 @@ class InstantViewModel extends ChangeNotifier {
 
     // 3. Verla 5 segundos.
     etapa = Etapa.viendo;
+    unawaited(_anotarFotoVista());
     for (segundos = 5; segundos > 0; segundos--) {
       notifyListeners();
       await Future<void>.delayed(const Duration(seconds: 1));
       if (_terminado) return;
     }
     await _destruir();
+  }
+
+  Future<void> _anotarFotoVista() async {
+    try {
+      await _encounters?.markPhotoSeen(match.matchId);
+    } catch (error) {
+      debugPrint('No se pudo actualizar la bitácora: $error');
+    }
   }
 
   /// 4. La foto desaparece: de la pantalla, de la memoria y de Firebase.

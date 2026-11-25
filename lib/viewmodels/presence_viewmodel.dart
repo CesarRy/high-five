@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/location_precision.dart';
 import '../models/scope_option.dart';
+import '../repositories/encounter_repository.dart';
 import '../repositories/user_preferences_repository.dart';
 import '../services/location_service.dart';
 import '../services/matchmaking_service.dart';
@@ -16,10 +17,12 @@ class PresenceViewModel extends ChangeNotifier {
     required ScopeOption initialScope,
     LocationService? locationService,
     UserPreferencesRepository? preferences,
+    EncounterRepository? encounters,
   })  : _service = service,
         _matchmakingService = matchmakingService,
         _locationService = locationService ?? LocationService(),
         _preferences = preferences,
+        _encounters = encounters,
         _scope = initialScope {
     _watchConnection();
     _watchCount();
@@ -30,6 +33,9 @@ class PresenceViewModel extends ChangeNotifier {
   final MatchmakingService _matchmakingService;
   final LocationService _locationService;
   final UserPreferencesRepository? _preferences;
+
+  /// E10: donde se anota cada choque. `null` = no se guarda (por ejemplo, en tests).
+  final EncounterRepository? _encounters;
 
   /// E5: tu país, ciudad y celda. `null` mientras el GPS responde.
   MiUbicacion? ubicacion;
@@ -119,6 +125,7 @@ class PresenceViewModel extends ChangeNotifier {
 
         // Al emparejarse, deja de aparecer en el contador de presencia.
         unawaited(_service.stopSearching());
+        unawaited(_registrarEncuentro(result));
         notifyListeners();
       },
       onError: (_) {
@@ -126,6 +133,17 @@ class PresenceViewModel extends ChangeNotifier {
         notifyListeners();
       },
     );
+  }
+
+  /// E10-01: el choque ya está confirmado por Firebase, así que se anota en la
+  /// bitácora en el momento (aunque luego se cierre la app durante el instante).
+  /// Si la base local falla, el botón sigue funcionando (E10-05).
+  Future<void> _registrarEncuentro(MatchResult result) async {
+    try {
+      await _encounters?.saveMatch(result);
+    } catch (error) {
+      debugPrint('No se pudo guardar el encuentro en la bitácora: $error');
+    }
   }
 
   Future<void> startSearching() async {

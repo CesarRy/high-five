@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:high_five/repositories/encounter_repository.dart';
 import 'package:high_five/repositories/user_preferences_repository.dart';
 import 'package:high_five/services/preferences_service.dart';
 import 'package:high_five/viewmodels/home_viewmodel.dart';
@@ -81,6 +82,7 @@ class _HomeViewState extends State<HomeView> {
       matchmakingService: MatchmakingService(),
       initialScope: _viewModel.scope,
       preferences: preferences,
+      encounters: EncounterRepository.instance,
     );
     _presenceViewModel.addListener(_handleMatch);
     _roomViewModel = RoomViewModel(
@@ -199,7 +201,9 @@ class _HomeViewState extends State<HomeView> {
                         onPressed: () {
                           Navigator.of(context).push(
                             MaterialPageRoute<void>(
-                              builder: (_) => const HistoryView(),
+                              builder: (_) => HistoryView(
+                                repository: EncounterRepository.instance,
+                              ),
                             ),
                           );
                         },
