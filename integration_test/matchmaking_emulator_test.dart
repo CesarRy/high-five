@@ -7,6 +7,9 @@
 //        --config firebase.emulator.json
 //   2. En otra terminal, con un simulador de iOS encendido:
 //      flutter test integration_test -d <simulador> --dart-define=EMU_HOST=127.0.0.1
+//      o con un emulador de Android (10.0.2.2 es la PC vista desde el emulador; el
+//      build de debug permite HTTP solo hacia esa dirección):
+//      flutter test integration_test -d emulator-5554 --dart-define=EMU_HOST=10.0.2.2
 //
 // No corre en el CI: necesita simulador y emuladores.
 //
