@@ -114,6 +114,7 @@
           }
         }
       }
+    },
     "estadisticas": {
       ".read": "auth != null",
       "$hora": {
