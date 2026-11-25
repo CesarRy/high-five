@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:high_five/app_theme.dart';
+import 'package:high_five/models/instagram_handle.dart';
 import 'package:high_five/models/interest.dart';
 import 'package:high_five/models/location_precision.dart';
 import 'package:high_five/repositories/user_preferences_repository.dart';
@@ -86,7 +87,7 @@ class _ProfileViewState extends State<ProfileView> {
                 ),
               ],
               const SizedBox(height: 24),
-              const _SocialAccountCard(),
+              _SocialAccountCard(vm: _vm),
               const SizedBox(height: 12),
               _LocationPrivacyCard(
                 precision: _vm.precision,
@@ -223,11 +224,24 @@ class _SelectionCount extends StatelessWidget {
   }
 }
 
+/// E8-01: Instagram opcional. Se edita en un diálogo y se guarda solo en el teléfono.
 class _SocialAccountCard extends StatelessWidget {
-  const _SocialAccountCard();
+  const _SocialAccountCard({required this.vm});
+
+  final ProfileViewModel vm;
+
+  Future<void> _edit(BuildContext context) async {
+    final result = await showDialog<_InstagramEdit>(
+      context: context,
+      builder: (_) => _InstagramDialog(initial: vm.instagram),
+    );
+    if (result == null) return;
+    await vm.setInstagram(result.handle);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final handle = vm.instagram;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -257,45 +271,141 @@ class _SocialAccountCard extends StatelessWidget {
             children: [
               Container(
                 height: 46,
+                alignment: Alignment.center,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
                   color: Colores.superficieAlta,
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: Colores.lineaFuerte),
                 ),
-                child: Row(
-                  children: [
-                    Text('Instagram', style: Tipos.texto(13)),
-                    const SizedBox(width: 6),
-                    const Icon(
-                      LucideIcons.chevronDown,
-                      size: 14,
-                      color: Colores.textoSecundario,
-                    ),
-                  ],
-                ),
+                child: Text('Instagram', style: Tipos.texto(13)),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Container(
-                  height: 46,
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  decoration: BoxDecoration(
-                    color: Colores.fondo,
+                child: Material(
+                  color: Colores.fondo,
+                  shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colores.lineaFuerte),
+                    side: const BorderSide(color: Colores.lineaFuerte),
                   ),
-                  child: Text(
-                    '@tu_usuario',
-                    style: Tipos.mono(14, color: Colores.textoTenue),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _edit(context),
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              handle == null
+                                  ? '@tu_usuario'
+                                  : InstagramHandle.display(handle),
+                              overflow: TextOverflow.ellipsis,
+                              style: Tipos.mono(
+                                14,
+                                color: handle == null
+                                    ? Colores.textoTenue
+                                    : Colores.texto,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            handle == null ? LucideIcons.plus : LucideIcons.pencil,
+                            size: 16,
+                            color: Colores.textoSecundario,
+                            semanticLabel: handle == null
+                                ? 'Agregar Instagram'
+                                : 'Editar Instagram',
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 10),
+          Text(
+            'Solo la ve quien también toque «Conectar» en el mismo encuentro.',
+            style: Tipos.texto(12, color: Colores.textoTenue),
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// Lo que devuelve el diálogo: el texto nuevo, o `null` para borrar.
+class _InstagramEdit {
+  const _InstagramEdit(this.handle);
+
+  final String? handle;
+}
+
+class _InstagramDialog extends StatefulWidget {
+  const _InstagramDialog({required this.initial});
+
+  final String? initial;
+
+  @override
+  State<_InstagramDialog> createState() => _InstagramDialogState();
+}
+
+class _InstagramDialogState extends State<_InstagramDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final _controller = TextEditingController(
+    text: widget.initial == null ? '' : InstagramHandle.display(widget.initial!),
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.of(context).pop(_InstagramEdit(_controller.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Tu Instagram'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          autocorrect: false,
+          enableSuggestions: false,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(hintText: '@tu_usuario'),
+          validator: (value) => InstagramHandle.validate(value ?? ''),
+          onFieldSubmitted: (_) => _save(),
+        ),
+      ),
+      actions: [
+        if (widget.initial != null)
+          TextButton(
+            onPressed: () =>
+                Navigator.of(context).pop(const _InstagramEdit(null)),
+            child: const Text('Quitar'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          // El tema hace los FilledButton de ancho completo; en un diálogo, no.
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
+          onPressed: _save,
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }
