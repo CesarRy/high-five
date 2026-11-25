@@ -25,6 +25,7 @@ import 'package:high_five/models/scope_option.dart';
 import 'package:high_five/services/connection_service.dart';
 import 'package:high_five/services/matchmaking_service.dart';
 import 'package:high_five/services/presence_service.dart';
+import 'package:high_five/services/report_service.dart';
 import 'package:high_five/services/room_service.dart';
 import 'package:integration_test/integration_test.dart';
 
@@ -47,6 +48,7 @@ class _Client {
   final PresenceService presence;
   final RoomService rooms;
   final ConnectionService connections;
+  ReportService get reports => ReportService(auth: auth, database: db);
 
   String get uid => auth.currentUser!.uid;
 
@@ -118,6 +120,70 @@ void main() {
       await client.matchmaking.cancelRequest();
       await client.presence.stopSearching();
     }
+  });
+
+  testWidgets('E9: reportes privados, veto mutuo y bloqueo de una hora', (_) async {
+    final d = await _Client.create('d');
+
+    Future<void> report(_Client reporter) async {
+      final matches = await Future.wait([reporter.requestAndWait(), b.requestAndWait()]);
+      final match = matches.first!;
+      await reporter.connections.join(match.matchId, match.scopeKey);
+
+      final photo = reporter.db.ref('encuentros/${match.matchId}/fotos/${reporter.uid}');
+      await photo.set('Zg==');
+      await reporter.connections.connect(match.matchId, 'usuario');
+      await reporter.reports.report(match.matchId, b.uid);
+      await reporter.reports.report(match.matchId, b.uid); // Duplicado.
+      expect((await photo.get()).exists, isFalse);
+      expect((await reporter.db.ref('encuentros/${match.matchId}/conectar/${reporter.uid}').get()).exists, isFalse);
+
+      await reporter.connections.leave(match.matchId);
+      await reporter.matchmaking.cancelRequest();
+      await b.matchmaking.cancelRequest();
+    }
+
+    await report(a);
+    await b.matchmaking.checkBlock();
+    final veto = 'moderacion/${b.uid}/vetos/${a.uid}';
+    final denied = throwsA(isA<FirebaseException>());
+    await expectLater(b.db.ref(veto).get(), denied);
+    await expectLater(c.db.ref(veto).remove(), denied);
+    await expectLater(a.db.ref(veto).remove(), denied);
+
+    for (final (first, second) in [(a, b), (b, a)]) {
+      await first.matchmaking.requestMatch(scope: ScopeOption.world);
+      expect(await second.requestAndWait(wait: const Duration(seconds: 2)), isNull);
+      await first.matchmaking.cancelRequest();
+      await second.matchmaking.cancelRequest();
+    }
+
+    await report(c);
+    await b.matchmaking.checkBlock();
+    await report(d);
+    await expectLater(
+      b.matchmaking.checkBlock(),
+      throwsA(isA<MatchmakingBlocked>().having((e) => e.remainingMinutes, 'minutos', 60)),
+    );
+    await expectLater(b.db.ref('matchmaking/world/${b.uid}').set({
+      'status': 'waiting', 'requestId': 'blocked', 'requestedAt': ServerValue.timestamp,
+    }), denied);
+
+    // Cambiar solo la hora en el emulador evita esperar una hora para verificar el vencimiento.
+    final http = HttpClient();
+    try {
+      final req = await http.putUrl(Uri.parse(
+        'http://$_host:$_dbPort/moderacion/${b.uid}/ronda/bloqueo.json?ns=$_ns',
+      ));
+      req.headers.set('Authorization', 'Bearer owner');
+      req.write(DateTime.now().subtract(const Duration(minutes: 61)).millisecondsSinceEpoch);
+      final response = await req.close();
+      await response.drain<void>();
+      expect(response.statusCode, 200);
+    } finally {
+      http.close();
+    }
+    await b.matchmaking.requestMatch(scope: ScopeOption.world);
   });
 
   testWidgets('E3+E6: A y B presionan a la vez, se emparejan entre sí con '

@@ -38,7 +38,7 @@ class PhotoService {
   /// Borra mi foto (al terminar de ver, o si salgo antes).
   Future<void> borrarMia(String matchId) async {
     final ref = _foto(matchId, _auth.currentUser!.uid);
-    await ref.onDisconnect().cancel();
     await ref.remove();
+    await ref.onDisconnect().cancel();
   }
 }
