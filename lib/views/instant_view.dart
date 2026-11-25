@@ -1,7 +1,9 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../app_theme.dart';
+import '../models/instagram_handle.dart';
 import '../services/affinity.dart';
 import '../services/matchmaking_service.dart';
 import '../viewmodels/instant_viewmodel.dart';
@@ -162,6 +164,8 @@ class _Destruida extends StatelessWidget {
               ),
             ],
             const Spacer(),
+            _Conectar(vm),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: FilledButton(
@@ -173,5 +177,91 @@ class _Destruida extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// E8: «Conectar». Si ambos aceptan, cada uno ve el Instagram del otro.
+/// Si solo uno acepta, nadie ve nada ni recibe una señal de rechazo.
+class _Conectar extends StatelessWidget {
+  const _Conectar(this.vm);
+
+  final InstantViewModel vm;
+
+  @override
+  Widget build(BuildContext context) {
+    final nota = Tipos.texto(14, color: Colores.textoSecundario);
+    return switch (vm.conexion) {
+      Conexion.preparando => const SizedBox.shrink(),
+      Conexion.sinInstagram => Text(
+        'Agrega tu Instagram en tu perfil para poder conectar.',
+        textAlign: TextAlign.center,
+        style: nota,
+      ),
+      Conexion.disponible => Column(
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colores.choque,
+                side: const BorderSide(color: Colores.choque),
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: vm.conectar,
+              icon: const Icon(LucideIcons.userPlus, size: 18),
+              label: const Text('Conectar'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Solo verán sus Instagram si los dos tocan «Conectar».',
+            textAlign: TextAlign.center,
+            style: Tipos.texto(12, color: Colores.textoTenue),
+          ),
+        ],
+      ),
+      Conexion.esperando => Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: Colores.choque,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'Si también toca «Conectar», verás su Instagram aquí.',
+              style: nota,
+            ),
+          ),
+        ],
+      ),
+      Conexion.conectados => Column(
+        children: [
+          Text(
+            '¡Conectaron!',
+            style: Tipos.texto(
+              16,
+              color: Colores.choque,
+              peso: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          SelectableText(
+            InstagramHandle.display(vm.instagramDelOtro!),
+            style: Tipos.mono(20),
+          ),
+        ],
+      ),
+      Conexion.noDisponible => Text(
+        'No se pudo conectar en este encuentro.',
+        textAlign: TextAlign.center,
+        style: nota,
+      ),
+    };
   }
 }

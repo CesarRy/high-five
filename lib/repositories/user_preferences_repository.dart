@@ -1,3 +1,4 @@
+import 'package:high_five/models/instagram_handle.dart';
 import 'package:high_five/models/interest.dart';
 import 'package:high_five/models/location_precision.dart';
 import 'package:high_five/models/scope_option.dart';
@@ -50,4 +51,15 @@ class UserPreferencesRepository {
   Future<String?> loadRoom() => _preferencesService.loadRoomValue();
 
   Future<void> saveRoom(String? code) => _preferencesService.saveRoomValue(code);
+
+  /// E8-01: Instagram opcional. Vive solo en el teléfono; sale de él únicamente
+  /// cuando la persona toca «Conectar» en un encuentro.
+  Future<String?> loadInstagram() async {
+    final saved = await _preferencesService.loadInstagramValue();
+    return saved == null ? null : InstagramHandle.normalize(saved);
+  }
+
+  /// Guarda el usuario ya normalizado, o lo borra con `null`.
+  Future<void> saveInstagram(String? handle) =>
+      _preferencesService.saveInstagramValue(handle);
 }

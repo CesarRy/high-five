@@ -31,6 +31,10 @@ class _FakePreferences implements PreferencesService {
   Future<String?> loadScopeValue() async => values['scope'] as String?;
   @override
   Future<void> saveScopeValue(String v) async => values['scope'] = v;
+  @override
+  Future<String?> loadInstagramValue() async => values['instagram'] as String?;
+  @override
+  Future<void> saveInstagramValue(String? v) async => values['instagram'] = v;
 }
 
 void main() {

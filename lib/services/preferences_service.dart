@@ -5,6 +5,7 @@ class PreferencesService {
   static const _interestsKey = 'user.interests';
   static const _precisionKey = 'user.locationPrecision';
   static const _roomKey = 'user.room';
+  static const _instagramKey = 'user.instagram';
 
   final SharedPreferencesAsync _preferences = SharedPreferencesAsync();
 
@@ -40,5 +41,15 @@ class PreferencesService {
     return value == null
         ? _preferences.remove(_roomKey)
         : _preferences.setString(_roomKey, value);
+  }
+
+  Future<String?> loadInstagramValue() {
+    return _preferences.getString(_instagramKey);
+  }
+
+  Future<void> saveInstagramValue(String? value) {
+    return value == null
+        ? _preferences.remove(_instagramKey)
+        : _preferences.setString(_instagramKey, value);
   }
 }
