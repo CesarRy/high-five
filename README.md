@@ -16,8 +16,8 @@ For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
 samples, guidance on mobile development, and a full API reference.
 
-## Reportar y bloquear
+## Estadísticas globales
 
-El reporte guarda solo el ID del encuentro y las dos sesiones anónimas. El veto se conserva durante la vida de esas sesiones para evitar otro encuentro entre ellas. Firebase guarda en privado el contador y las horas necesarias para aplicar el bloqueo de una hora. Tras vencer, el siguiente reporte de una sesión distinta inicia una nueva ronda.
+La tarjeta de Inicio suma la hora en curso y las 23 anteriores. Cuenta cada choque una vez y suma los países distintos que participaron en esa ventana. Se vuelve a consultar al conectar y cada minuto mientras la app está en línea.
 
-Las reglas de `database.rules.json` deben estar publicadas en el Firebase que usa la app. Para verificar la épica en local, iniciar los emuladores de Auth y Database usando `firebase.emulator.json` y ejecutar `flutter test integration_test -d emulator-5554 --dart-define=EMU_HOST=10.0.2.2`.
+En Firebase, la app solo puede leer los conteos por hora y los códigos de país agregados. Los registros internos que evitan duplicados no se pueden leer desde la app. El resumen empieza a acumular choques al publicar `database.rules.json` y usar una versión de la app con esta épica.

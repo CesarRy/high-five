@@ -1,7 +1,9 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:flutter/foundation.dart';
 import '../models/scope_option.dart';
 import 'affinity.dart';
+import 'statistics_service.dart';
 
 class MatchResult {
   const MatchResult({
@@ -223,6 +225,11 @@ class MatchmakingService {
     Future<TransactionResult> attempt() => queueRef.runTransaction((currentData) {
       candidateUid = null;
 
+    String? newMatchId;
+    final countries = <String>{};
+    final transaction = await queueRef.runTransaction((currentData) {
+      newMatchId = null;
+      countries.clear();
       final queue = <String, Map<String, dynamic>>{};
 
       if (currentData is Map) {
@@ -305,6 +312,9 @@ class MatchmakingService {
       ]..sort();
 
       final matchId = '${requestIds[0]}_${requestIds[1]}';
+      newMatchId = matchId;
+      if (ownRequest['country'] case final String country) countries.add(country);
+      if (otherRequest['country'] case final String country) countries.add(country);
       final shared = Affinity.shared(
         ownInterests,
         _list(otherRequest['interests']),
@@ -344,6 +354,16 @@ class MatchmakingService {
         final rejected = candidateUid;
         if (rejected == null || !skipped.add(rejected)) rethrow;
         // Las reglas excluyen a esa sesión sin hacer públicos los reportes.
+      }
+    }
+    if (newMatchId case final String matchId) {
+      try {
+        await StatisticsService(database: _database)
+            .recordMatch(matchId, key, countries)
+            .timeout(const Duration(seconds: 4));
+      } catch (error) {
+        // El encuentro sigue normalmente si el agregado no está disponible.
+        debugPrint('No se pudo actualizar el resumen global: $error');
       }
     }
   }
