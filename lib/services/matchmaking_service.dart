@@ -8,6 +8,7 @@ class MatchResult {
     required this.matchId,
     required this.partnerUid,
     required this.deltaMs,
+    required this.scopeKey,
     this.partnerCountry,
     this.partnerCity,
     this.sharedInterests = const [],
@@ -18,6 +19,10 @@ class MatchResult {
   final String matchId;
   final String partnerUid;
   final int deltaMs;
+
+  /// La cola (`matchmaking/{scopeKey}`) donde se emparejaron. E8 la usa para que las
+  /// reglas comprueben que esta sesión de verdad participa en el encuentro.
+  final String scopeKey;
 
   /// E5: de dónde es la otra persona (solo país y ciudad).
   final String? partnerCountry;
@@ -128,6 +133,7 @@ class MatchmakingService {
         matchId: matchId,
         partnerUid: partnerUid,
         deltaMs: deltaMs.toInt(),
+        scopeKey: key,
         partnerCountry: value['partnerCountry'] as String?,
         partnerCity: value['partnerCity'] as String?,
         sharedInterests: [

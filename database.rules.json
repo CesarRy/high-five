@@ -65,6 +65,19 @@
     },
     "encuentros": {
       "$matchId": {
+        "miembros": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || !data.exists())",
+            ".validate": "newData.isString() && root.child('matchmaking').child(newData.val()).child($uid).child('status').val() === 'matched' && root.child('matchmaking').child(newData.val()).child($uid).child('matchId').val() === $matchId"
+          }
+        },
+        "conectar": {
+          "$uid": {
+            ".read": "auth != null && (auth.uid === $uid || (data.parent().parent().child('miembros').child(auth.uid).exists() && data.parent().child(auth.uid).exists()))",
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || data.parent().parent().child('miembros').child(auth.uid).exists())",
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9._]{1,30}$/)"
+          }
+        },
         "fotos": {
           "$uid": {
             ".read": "auth != null",
