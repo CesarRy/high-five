@@ -19,6 +19,8 @@ import 'package:high_five/app_theme.dart';
 import 'package:high_five/services/presence_service.dart';
 import 'package:high_five/viewmodels/presence_viewmodel.dart';
 import 'package:high_five/services/matchmaking_service.dart';
+import 'package:high_five/services/statistics_service.dart';
+import 'package:high_five/views/statistics_card.dart';
 import 'package:flutter/services.dart';
 
 class HomeView extends StatefulWidget {
@@ -71,9 +73,11 @@ class _HomeViewState extends State<HomeView> {
     // TODO: implement initState
     super.initState();
     final preferences = UserPreferencesRepository(PreferencesService());
-    _viewModel = HomeViewModel(preferences);
+    final presence = PresenceService();
+    _viewModel = HomeViewModel(preferences, StatisticsService());
+    _viewModel.watchStatistics(presence.watchConnection());
     _presenceViewModel = PresenceViewModel(
-      service: PresenceService(),
+      service: presence,
       matchmakingService: MatchmakingService(),
       initialScope: _viewModel.scope,
       preferences: preferences,
@@ -369,14 +373,21 @@ class _HomeViewState extends State<HomeView> {
                   ),
                 ),
               ),
-              AnimatedOpacity(
-                opacity: isEncounter ? 0 : 1,
-                duration: const Duration(milliseconds: 200),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                  child: _StatisticsCard(miPais: _presenceViewModel.ubicacion?.pais),
+              IgnorePointer(
+                ignoring: isEncounter,
+                child: AnimatedOpacity(
+                  opacity: isEncounter ? 0 : 1,
+                  duration: const Duration(milliseconds: 200),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                    child: StatisticsCard(
+                      status: _viewModel.statisticsStatus,
+                      statistics: _viewModel.statistics,
+                      onRefresh: _viewModel.refreshStatistics,
+                      myCountry: _presenceViewModel.ubicacion?.pais,
+                    ),
+                  ),
                 ),
-
               ),
             ],
           ),
@@ -431,58 +442,6 @@ class _PresenceBadge extends StatelessWidget {
     );
   }
 }
-class _StatisticsCard extends StatelessWidget {
-  const _StatisticsCard({this.miPais});
-
-  /// E5: tu país real (`··` mientras el GPS responde).
-  final String? miPais;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      decoration: BoxDecoration(
-        color: Colores.superficieBaja,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: Colores.linea),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          const _Statistic(value: '1 284', label: 'choques en 24 h'),
-          const _Statistic(value: '42', label: 'países'),
-          _Statistic(value: miPais ?? '··', label: 'tu país'),
-        ],
-      ),
-    );
-  }
-}
-
-class _Statistic extends StatelessWidget {
-  const _Statistic({
-    required this.value,
-    required this.label,
-  });
-
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(value, style: Tipos.mono(18)),
-        const SizedBox(height: 3),
-        Text(
-          label,
-          style: Tipos.texto(11, color: Colores.textoTenue),
-        ),
-      ],
-    );
-  }
-}
-
 /// E5: «[JP] Tokio»: de dónde es la persona con la que chocaste.
 class _CountryBadge extends StatelessWidget {
   const _CountryBadge({this.pais, this.ciudad});
