@@ -7,6 +7,9 @@
 //        --config firebase.emulator.json
 //   2. En otra terminal, con un simulador de iOS encendido:
 //      flutter test integration_test -d <simulador> --dart-define=EMU_HOST=127.0.0.1
+//      o con un emulador de Android (10.0.2.2 es la PC vista desde el emulador; el
+//      build de debug permite HTTP solo hacia esa dirección):
+//      flutter test integration_test -d emulator-5554 --dart-define=EMU_HOST=10.0.2.2
 //
 // No corre en el CI: necesita simulador y emuladores.
 //
@@ -19,6 +22,7 @@ import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:high_five/firebase_options.dart';
 import 'package:high_five/models/scope_option.dart';
+import 'package:high_five/services/connection_service.dart';
 import 'package:high_five/services/matchmaking_service.dart';
 import 'package:high_five/services/presence_service.dart';
 import 'package:high_five/services/room_service.dart';
@@ -33,7 +37,8 @@ class _Client {
   _Client(this.name, this.auth, this.db)
       : matchmaking = MatchmakingService(auth: auth, database: db),
         presence = PresenceService(auth: auth, database: db),
-        rooms = RoomService(auth: auth, database: db);
+        rooms = RoomService(auth: auth, database: db),
+        connections = ConnectionService(auth: auth, database: db);
 
   final String name;
   final FirebaseAuth auth;
@@ -41,6 +46,7 @@ class _Client {
   final MatchmakingService matchmaking;
   final PresenceService presence;
   final RoomService rooms;
+  final ConnectionService connections;
 
   String get uid => auth.currentUser!.uid;
 
@@ -235,5 +241,91 @@ void main() {
       b.rooms.join('AB1'),
       throwsA(isA<RoomException>().having((e) => e.error, 'error', RoomError.invalidFormat)),
     );
+  });
+
+  group('E8: conectar', () {
+    Future<(MatchResult, MatchResult)> chocar() async {
+      final results = await Future.wait([a.requestAndWait(), b.requestAndWait()]);
+      return (results[0]!, results[1]!);
+    }
+
+    Future<String?> leer(_Client quien, String matchId, String de) async =>
+        (await quien.db.ref('encuentros/$matchId/conectar/$de').get()).value
+            as String?;
+
+    testWidgets('E8-03: con doble aceptación ambos ven el Instagram del otro',
+        (_) async {
+      final (ra, rb) = await chocar();
+      await a.connections.join(ra.matchId, ra.scopeKey);
+      await b.connections.join(rb.matchId, rb.scopeKey);
+
+      await a.connections.connect(ra.matchId, 'ana_music');
+      final paraA = a.connections
+          .watchPartner(ra.matchId, b.uid)
+          .firstWhere((h) => h != null)
+          .timeout(const Duration(seconds: 5));
+      await b.connections.connect(rb.matchId, 'beto.b');
+
+      expect(await paraA, 'beto.b');
+      expect(await leer(b, rb.matchId, a.uid), 'ana_music');
+    });
+
+    testWidgets('E8-02/03: una intención unilateral no se puede ver', (_) async {
+      final (ra, rb) = await chocar();
+      await a.connections.join(ra.matchId, ra.scopeKey);
+      await b.connections.join(rb.matchId, rb.scopeKey);
+      await a.connections.connect(ra.matchId, 'ana_music');
+
+      // B no tocó «Conectar»: las reglas le niegan leer la intención de A.
+      await expectLater(
+        leer(b, rb.matchId, a.uid),
+        throwsA(isA<FirebaseException>()),
+      );
+    });
+
+    testWidgets('E8: quien no es del encuentro no puede registrarse ni leer',
+        (_) async {
+      final (ra, rb) = await chocar();
+      await a.connections.join(ra.matchId, ra.scopeKey);
+      await b.connections.join(rb.matchId, rb.scopeKey);
+      await a.connections.connect(ra.matchId, 'ana_music');
+      await b.connections.connect(rb.matchId, 'beto.b');
+
+      // C no quedó emparejado en ese encuentro.
+      await expectLater(
+        c.connections.join(ra.matchId, 'world'),
+        throwsA(isA<FirebaseException>()),
+      );
+      await expectLater(
+        c.connections.connect(ra.matchId, 'carla'),
+        throwsA(isA<FirebaseException>()),
+      );
+      await expectLater(
+        leer(c, ra.matchId, a.uid),
+        throwsA(isA<FirebaseException>()),
+      );
+    });
+
+    testWidgets('E8-04: al salir se borran la intención y el registro', (_) async {
+      final (ra, rb) = await chocar();
+      await a.connections.join(ra.matchId, ra.scopeKey);
+      await b.connections.join(rb.matchId, rb.scopeKey);
+      await a.connections.connect(ra.matchId, 'ana_music');
+      await a.connections.leave(ra.matchId);
+
+      // Aunque B acepte después, ya no hay nada de A que ver.
+      await b.connections.connect(rb.matchId, 'beto.b');
+      expect(await leer(b, rb.matchId, a.uid), isNull);
+    });
+
+    testWidgets('E8: las reglas rechazan un usuario con formato inválido',
+        (_) async {
+      final (ra, _) = await chocar();
+      await a.connections.join(ra.matchId, ra.scopeKey);
+      await expectLater(
+        a.connections.connect(ra.matchId, 'no válido'),
+        throwsA(isA<FirebaseException>()),
+      );
+    });
   });
 }
