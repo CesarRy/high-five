@@ -14,6 +14,7 @@
 // No corre en el CI: necesita simulador y emuladores.
 //
 // Tres "apps" de Firebase en el mismo proceso = tres sesiones anónimas distintas.
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -26,6 +27,7 @@ import 'package:high_five/services/connection_service.dart';
 import 'package:high_five/services/matchmaking_service.dart';
 import 'package:high_five/services/presence_service.dart';
 import 'package:high_five/services/room_service.dart';
+import 'package:high_five/services/statistics_service.dart';
 import 'package:integration_test/integration_test.dart';
 
 const _host = String.fromEnvironment('EMU_HOST', defaultValue: 'localhost');
@@ -47,6 +49,7 @@ class _Client {
   final PresenceService presence;
   final RoomService rooms;
   final ConnectionService connections;
+  StatisticsService get statistics => StatisticsService(database: db);
 
   String get uid => auth.currentUser!.uid;
 
@@ -118,6 +121,53 @@ void main() {
       await client.matchmaking.cancelRequest();
       await client.presence.stopSearching();
     }
+  });
+
+  testWidgets('E12: los choques se agregan una vez y solo se leen los conteos', (_) async {
+    final empty = await c.statistics.load();
+    expect(empty.matches, 0);
+    expect(empty.countries, 0);
+
+    // Una hora anterior dentro de la ventana y otra fuera de ella.
+    const hour = Duration.millisecondsPerHour;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final current = now - now % hour;
+    final http = HttpClient();
+    try {
+      final request = await http.putUrl(Uri.parse(
+        'http://$_host:$_dbPort/estadisticas.json?ns=$_ns',
+      ));
+      request.headers.set('Authorization', 'Bearer owner');
+      request.write(jsonEncode({
+        '${current - hour}': {'choques': 2, 'paises': {'PE': true}},
+        '${current - 24 * hour}': {'choques': 99, 'paises': {'JP': true}},
+      }));
+      final response = await request.close();
+      await response.drain<void>();
+      expect(response.statusCode, 200);
+    } finally {
+      http.close();
+    }
+
+    final pair = await Future.wait([
+      a.requestAndWait(profile: const MatchProfile(country: 'PE')),
+      b.requestAndWait(profile: const MatchProfile(country: 'CL')),
+    ]);
+    final match = pair.first!;
+    final total = await c.statistics.load();
+    expect(total.matches, 3);
+    expect(total.countries, 2, reason: 'Perú se cuenta una vez y Japón queda fuera');
+
+    final denied = throwsA(isA<FirebaseException>());
+    await expectLater(c.db.ref('estadisticasContadas/${match.matchId}').get(), denied);
+    await expectLater(c.db.ref('estadisticasControl/$current').get(), denied);
+    await expectLater(c.db.ref('estadisticas/$current/choques').set(100), denied);
+    await expectLater(c.db.ref('estadisticas/$current/paises/GB').set(true), denied);
+    await expectLater(
+      a.statistics.recordMatch(match.matchId, match.scopeKey, {'PE', 'CL'}),
+      denied,
+    );
+    expect((await c.statistics.load()).matches, 3);
   });
 
   testWidgets('E3+E6: A y B presionan a la vez, se emparejan entre sí con '
